@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Compass, Copy, MessageSquare, Plus, Users, X } from 'lucide-react';
+import { Check, Compass, Copy, KeyRound, MessageSquare, Plus, Users, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -23,6 +23,7 @@ export function CommunitiesPage() {
   const [communities, setCommunities] = useState<CommunityRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [inviteInput, setInviteInput] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,6 +79,23 @@ export function CommunitiesPage() {
     await loadCommunities();
   };
 
+  const handleJoinByCode = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !inviteInput.trim()) return;
+    setBusy(true);
+    setError(null);
+    const { data: convId, error: rpcErr } = await supabase.rpc('join_by_invite_code', {
+      p_invite_code: inviteInput.trim(),
+    });
+    setBusy(false);
+    if (rpcErr || !convId) {
+      setError(rpcErr?.message ?? 'Invalid invite code.');
+      return;
+    }
+    setInviteInput('');
+    navigate(`/chats?c=${encodeURIComponent(convId as string)}`);
+  };
+
   const copyInvite = async (c: CommunityRow) => {
     if (!c.invite_code) return;
     try {
@@ -91,14 +109,30 @@ export function CommunitiesPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col">
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight">Communities</h1>
-          <p className="text-xs text-[var(--text-muted)]">Announcement spaces & topic communities</p>
+      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight">Communities</h1>
+            <p className="text-xs text-[var(--text-muted)]">Announcement spaces, events & invite-code groups</p>
+          </div>
+          <Button size="sm" onClick={() => setShowCreate(true)} icon={<Plus className="h-3.5 w-3.5" />}>
+            New Community
+          </Button>
         </div>
-        <Button size="sm" onClick={() => setShowCreate(true)} icon={<Plus className="h-3.5 w-3.5" />}>
-          New Community
-        </Button>
+
+        <form onSubmit={handleJoinByCode} className="flex gap-2">
+          <div className="flex-1">
+            <Input
+              placeholder="Have a group or community invite code? Paste it to join..."
+              value={inviteInput}
+              onChange={(e) => setInviteInput(e.target.value)}
+              leftIcon={<KeyRound className="h-4 w-4" />}
+            />
+          </div>
+          <Button type="submit" variant="secondary" loading={busy} disabled={!inviteInput.trim()}>
+            Join
+          </Button>
+        </form>
       </div>
 
       <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -115,7 +149,7 @@ export function CommunitiesPage() {
           <EmptyState
             icon={<Compass className="h-7 w-7" />}
             title="No communities yet"
-            description="Create a community for your college, team, club, or friends to share announcements and collaborate."
+            description="Create a community for your college, team, club, or friends, or join an existing one with its invite code."
             action={<Button onClick={() => setShowCreate(true)}>Create Community</Button>}
           />
         ) : (

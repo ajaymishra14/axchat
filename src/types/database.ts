@@ -176,6 +176,7 @@ export interface MessageRecord {
   metadata: Record<string, unknown>;
   is_pinned: boolean;
   is_starred: boolean;
+  is_view_once?: boolean;
   edited_at: string | null;
   deleted_at: string | null;
   expires_at: string | null;
@@ -252,4 +253,66 @@ export interface ChannelPostRecord {
   media_path: string | null;
   media_type: 'image' | 'video' | null;
   created_at: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  user_id: string;
+  type: 'message' | 'call' | 'missed_call' | 'group_invite' | 'mention' | 'connection_request' | 'status' | 'system';
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface EventRecord {
+  id: string;
+  conversation_id: string;
+  creator_id: string;
+  title: string;
+  description: string;
+  location: string;
+  starts_at: string;
+  created_at: string;
+}
+
+export interface EventRsvpRecord {
+  id: string;
+  event_id: string;
+  user_id: string;
+  status: 'going' | 'maybe' | 'not_going';
+  updated_at: string;
+}
+
+export interface SharedNoteRecord {
+  id: string;
+  conversation_id: string;
+  content: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface ChannelPostReactionRecord {
+  id: string;
+  post_id: string;
+  user_id: string;
+  emoji: string;
+  created_at: string;
+}
+
+export interface BlockedUserSummary {
+  block_id: string;
+  blocked_id: string;
+  username: string;
+  display_name: string;
+  created_at: string;
+}
+
+export interface StorageSummary {
+  messages_sent: number;
+  attachments_count: number;
+  attachments_bytes: number;
+  conversations_count: number;
+  statuses_count: number;
 }

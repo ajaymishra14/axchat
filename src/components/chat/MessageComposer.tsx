@@ -1,8 +1,24 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
-import { BarChart3, Code2, MapPin, Mic, Paperclip, Plus, Send, Square, Trash2, X } from 'lucide-react';
+import {
+  BarChart3,
+  Code2,
+  Contact,
+  EyeOff,
+  MapPin,
+  Mic,
+  Paperclip,
+  Plus,
+  Send,
+  Smile,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Button } from '../ui/Button';
+import { EmojiStickerPicker } from './EmojiStickerPicker';
 import { loadLocalDraft, saveLocalDraft } from '../../lib/messaging';
-import type { MessageRecord } from '../../types/database';
+import { supabase } from '../../lib/supabase';
+import type { ContactRecord, MessageRecord } from '../../types/database';
 
 interface MessageComposerProps {
   userId: string;
@@ -10,10 +26,15 @@ interface MessageComposerProps {
   replyTo: MessageRecord | null;
   editingMessage: MessageRecord | null;
   onCancelContext: () => void;
-  onSendText: (body: string) => Promise<void>;
+  onSendText: (body: string, metadata?: Record<string, unknown>) => Promise<void>;
   onSaveEdit: (messageId: string, newBody: string) => Promise<void>;
   onCreatePoll: (question: string, options: string[], allowMultiple: boolean) => Promise<void>;
-  onSendAttachment: (file: File, messageType: 'image' | 'video' | 'audio' | 'voice' | 'document', durationSeconds?: number) => Promise<void>;
+  onSendAttachment: (
+    file: File,
+    messageType: 'image' | 'video' | 'audio' | 'voice' | 'document',
+    durationSeconds?: number,
+    isViewOnce?: boolean,
+  ) => Promise<void>;
   onSendLocation: () => Promise<void>;
   onTyping: () => void;
 }
@@ -34,6 +55,11 @@ export function MessageComposer({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [showPoll, setShowPoll] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
+  const [showContacts, setShowContacts] = useState(false);
+  const [contacts, setContacts] = useState<ContactRecord[]>([]);
+  const [viewOnceNext, setViewOnceNext] = useState(false);
+
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [allowMultiple, setAllowMultiple] = useState(false);
@@ -58,6 +84,15 @@ export function MessageComposer({
   }, [conversationId, editingMessage, userId]);
 
   useEffect(() => {
+    if (!showContacts || !supabase) return;
+    void supabase
+      .from('contacts')
+      .select('*, profile:profiles!contacts_contact_id_fkey(*)')
+      .eq('owner_id', userId)
+      .then(({ data }) => setContacts((data as ContactRecord[] | null) ?? []));
+  }, [showContacts, userId]);
+
+  useEffect(() => {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
@@ -68,9 +103,7 @@ export function MessageComposer({
 
   const handleChange = (val: string) => {
     setText(val);
-    if (!editingMessage) {
-      saveLocalDraft(userId, conversationId, val);
-    }
+    if (!editingMessage) saveLocalDraft(userId, conversationId, val);
     onTyping();
   };
 
@@ -92,6 +125,7 @@ export function MessageComposer({
         saveLocalDraft(userId, conversationId, '');
       }
       setText('');
+      setShowPicker(false);
     } finally {
       setSending(false);
       textareaRef.current?.focus();
@@ -117,9 +151,11 @@ export function MessageComposer({
     else if (file.type.startsWith('video/')) kind = 'video';
     else if (file.type.startsWith('audio/')) kind = 'audio';
 
+    const sendAsViewOnce = viewOnceNext && (kind === 'image' || kind === 'video');
     setSending(true);
     try {
-      await onSendAttachment(file, kind);
+      await onSendAttachment(file, kind, undefined, sendAsViewOnce);
+      setViewOnceNext(false);
     } finally {
       setSending(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -134,15 +170,8 @@ export function MessageComposer({
       chunksRef.current = [];
       recordSecondsRef.current = 0;
       setRecordSeconds(0);
-
-      rec.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-
-      rec.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-      };
-
+      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
+      rec.onstop = () => { stream.getTracks().forEach((t) => t.stop()); };
       rec.start();
       recorderRef.current = rec;
       setRecording(true);
@@ -163,7 +192,6 @@ export function MessageComposer({
     }
     setRecording(false);
     if (!rec) return;
-
     await new Promise<void>((resolve) => {
       const prevOnStop = rec.onstop;
       rec.onstop = (ev) => {
@@ -173,19 +201,16 @@ export function MessageComposer({
       if (rec.state !== 'inactive') rec.stop();
       else resolve();
     });
-
     recorderRef.current = null;
     if (!send || chunksRef.current.length === 0) {
       chunksRef.current = [];
       return;
     }
-
     const mime = rec.mimeType || 'audio/webm';
     const ext = mime.includes('mp4') ? 'm4a' : 'webm';
     const blob = new Blob(chunksRef.current, { type: mime });
     chunksRef.current = [];
     const file = new File([blob], `voice-${Date.now()}.${ext}`, { type: mime });
-
     setSending(true);
     try {
       await onSendAttachment(file, 'voice', Math.max(1, recordSecondsRef.current));
@@ -240,11 +265,61 @@ export function MessageComposer({
         </div>
       )}
 
+      {showPicker && (
+        <EmojiStickerPicker
+          onPickEmoji={(emoji) => handleChange(`${text}${emoji}`)}
+          onSendSticker={async (st) => {
+            setShowPicker(false);
+            setSending(true);
+            try {
+              await onSendText(`${st.emoji} ${st.label}`, { sticker: st });
+            } finally {
+              setSending(false);
+            }
+          }}
+          onClose={() => setShowPicker(false)}
+        />
+      )}
+
+      {showContacts && (
+        <div className="mb-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold">Share a contact card</p>
+            <button type="button" onClick={() => setShowContacts(false)} className="cursor-pointer text-[var(--text-muted)]">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          {contacts.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)] py-2">No saved contacts yet.</p>
+          ) : (
+            <div className="max-h-36 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+              {contacts.map((c) => {
+                const name = c.nickname ?? c.profile?.display_name ?? c.profile?.username ?? 'Contact';
+                const uname = c.profile?.username ?? '';
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={async () => {
+                      setShowContacts(false);
+                      await onSendText(`Contact: ${name} (@${uname})`, {
+                        contact_card: { display_name: name, username: uname },
+                      });
+                    }}
+                    className="flex w-full items-center justify-between py-2 text-left text-xs hover:bg-[var(--bg-surface-muted)] px-2 rounded-lg cursor-pointer"
+                  >
+                    <span className="font-medium">{name}</span>
+                    <span className="text-[var(--brand)]">@{uname}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {showPoll && (
-        <form
-          onSubmit={handlePollSubmit}
-          className="mb-3 space-y-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5"
-        >
+        <form onSubmit={handlePollSubmit} className="mb-3 space-y-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-[var(--text-primary)]">Create a poll</p>
             <button type="button" onClick={() => setShowPoll(false)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
@@ -289,6 +364,15 @@ export function MessageComposer({
         </form>
       )}
 
+      {viewOnceNext && (
+        <div className="mb-2 flex items-center justify-between rounded-xl bg-[var(--brand-soft)] px-3 py-1.5 text-xs text-[var(--brand-soft-text)]">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <EyeOff className="h-3.5 w-3.5" /> Next photo/video will be sent as View-Once
+          </span>
+          <button type="button" onClick={() => setViewOnceNext(false)} className="cursor-pointer"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
+
       <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
 
       {recording ? (
@@ -307,31 +391,55 @@ export function MessageComposer({
           </div>
         </div>
       ) : (
-        <div className="flex items-end gap-1.5 sm:gap-2">
+        <div className="flex items-end gap-1 sm:gap-1.5">
           <div className="flex items-center gap-0.5 pb-1">
+            <button
+              type="button"
+              title="Emoji & Stickers"
+              onClick={() => { setShowPicker((p) => !p); setShowPoll(false); setShowContacts(false); }}
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+            >
+              <Smile className="h-[18px] w-[18px]" />
+            </button>
             <button
               type="button"
               title="Attach image, video, audio, or document"
               disabled={sending}
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
             >
               <Paperclip className="h-[18px] w-[18px]" />
+            </button>
+            <button
+              type="button"
+              title="Toggle View-Once for next photo/video"
+              onClick={() => setViewOnceNext((p) => !p)}
+              className={`hidden sm:flex h-9 w-9 items-center justify-center rounded-xl cursor-pointer ${viewOnceNext ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]'}`}
+            >
+              <EyeOff className="h-[18px] w-[18px]" />
+            </button>
+            <button
+              type="button"
+              title="Share contact card"
+              onClick={() => { setShowContacts((p) => !p); setShowPicker(false); setShowPoll(false); }}
+              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+            >
+              <Contact className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Share current location"
               disabled={sending}
               onClick={() => void onSendLocation()}
-              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="hidden md:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
             >
               <MapPin className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Create poll"
-              onClick={() => setShowPoll((p) => !p)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              onClick={() => { setShowPoll((p) => !p); setShowPicker(false); setShowContacts(false); }}
+              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
             >
               <BarChart3 className="h-[18px] w-[18px]" />
             </button>
@@ -339,7 +447,7 @@ export function MessageComposer({
               type="button"
               title="Insert code block"
               onClick={insertCodeFence}
-              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="hidden md:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
             >
               <Code2 className="h-[18px] w-[18px]" />
             </button>

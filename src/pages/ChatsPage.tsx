@@ -21,6 +21,7 @@ import { NewGroupModal } from '../components/chat/NewGroupModal';
 import { NewChatByUsernameModal } from '../components/chat/NewChatByUsernameModal';
 import { CallModal } from '../components/call/CallModal';
 import { ForwardModal } from '../components/chat/ForwardModal';
+import { ReportModal } from '../components/chat/ReportModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePresence } from '../hooks/usePresence';
 import { supabase } from '../lib/supabase';
@@ -68,6 +69,7 @@ export function ChatsPage() {
   const [showNewByUsername, setShowNewByUsername] = useState(false);
   const [activeCall, setActiveCall] = useState<{ id: string; type: 'audio' | 'video'; peerName: string; isInitiator: boolean } | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<{ userId?: string; messageId?: string; label: string } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const typingChannelRef = useRef<ReturnType<NonNullable<typeof supabase>['channel']> | null>(null);
@@ -397,6 +399,7 @@ export function ChatsPage() {
     file: File,
     messageType: "image" | "video" | "audio" | "voice" | "document",
     durationSeconds?: number,
+    isViewOnce = false,
   ) => {
     if (!supabase || !authUser || !activeId) return;
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -418,7 +421,8 @@ export function ChatsPage() {
         sender_id: authUser.id,
         reply_to_id: replyTo?.id ?? null,
         message_type: messageType,
-        body: messageType === "voice" ? "Voice message" : file.name,
+        is_view_once: isViewOnce,
+        body: isViewOnce ? "View-once media" : messageType === "voice" ? "Voice message" : file.name,
       })
       .select("id")
       .single();
@@ -509,29 +513,23 @@ export function ChatsPage() {
 
   const startCall = async (type: "audio" | "video") => {
     if (!supabase || !authUser || !activeSummary) return;
-    const { data, error } = await supabase
-      .from("calls")
-      .insert({
-        conversation_id: activeSummary.conversation.id,
-        initiator_id: authUser.id,
-        call_type: type,
-        status: "ringing",
-      })
-      .select("id")
-      .single();
+    const { data, error } = await supabase.rpc("ring_call", {
+      p_conversation_id: activeSummary.conversation.id,
+      p_call_type: type,
+    });
     if (error || !data) {
       setErrorBanner(error?.message ?? "Could not start call.");
       return;
     }
     setActiveCall({
-      id: data.id as string,
+      id: data as string,
       type,
       peerName: getConversationDisplayName(activeSummary),
       isInitiator: true,
     });
   };
 
-  const handleSendText = async (body: string) => {
+  const handleSendText = async (body: string, metadata?: Record<string, unknown>) => {
     if (!supabase || !authUser || !activeId) return;
     const { error } = await supabase.from('messages').insert({
       conversation_id: activeId,
@@ -539,6 +537,7 @@ export function ChatsPage() {
       reply_to_id: replyTo?.id ?? null,
       message_type: 'text',
       body,
+      metadata: metadata ?? {},
     });
     if (error) {
       setErrorBanner(error.message);
@@ -911,8 +910,8 @@ export function ChatsPage() {
                   </p>
                 </div>
               ) : (
-                messages.filter((m) => !activeSummary.myMember.cleared_at || new Date(m.created_at) > new Date(activeSummary.myMember.cleared_at)).map((msg, idx) => {
-                  const prev = messages[idx - 1];
+                messages.filter((m) => !activeSummary.myMember.cleared_at || new Date(m.created_at) > new Date(activeSummary.myMember.cleared_at)).map((msg, idx, visibleArr) => {
+                  const prev = visibleArr[idx - 1];
                   const curDate = formatDateDivider(msg.created_at);
                   const prevDate = prev ? formatDateDivider(prev.created_at) : null;
                   const showDivider = curDate !== prevDate;
@@ -948,6 +947,7 @@ export function ChatsPage() {
                         onTogglePin={(m) => void handleTogglePin(m)}
                         onToggleBookmark={(id) => void handleToggleBookmark(id)}
                         onForward={(m) => setForwardMessage(m)}
+                        onReport={(m) => setReportTarget({ userId: m.sender_id, messageId: m.id, label: 'message' })}
                         onVotePoll={(poll, optId) => void handleVotePoll(poll, optId)}
                         onJumpToMessage={jumpToMessage}
                       />
@@ -985,6 +985,7 @@ export function ChatsPage() {
         <div className="fixed inset-0 z-40 flex justify-end bg-black/30 lg:static lg:bg-transparent">
           <div className="h-full w-full max-w-sm lg:w-auto">
             <ChatInfoDrawer
+              currentUserId={authUser?.id ?? ""}
               summary={activeSummary}
               messages={messages}
               bookmarkedIds={bookmarkedIds}
@@ -1000,6 +1001,15 @@ export function ChatsPage() {
               onUpdateWallpaper={handleUpdateWallpaper}
               onExportChat={handleExportChat}
               onClearChat={handleClearChat}
+              onRefreshConversations={loadConversations}
+              onLeaveConversation={async () => {
+                if (!supabase || !authUser || !activeId) return;
+                await supabase.rpc("remove_group_member", { p_conversation_id: activeId, p_user_id: authUser.id });
+                setShowInfo(false);
+                setSearchParams({});
+                await loadConversations();
+              }}
+              onReportUser={(userId, label) => setReportTarget({ userId, label })}
             />
           </div>
         </div>
@@ -1033,6 +1043,20 @@ export function ChatsPage() {
           callType={activeCall.type}
           isInitiator={activeCall.isInitiator}
           onClose={() => setActiveCall(null)}
+        />
+      )}
+
+      {reportTarget && authUser && (
+        <ReportModal
+          reporterId={authUser.id}
+          reportedUserId={reportTarget.userId}
+          reportedMessageId={reportTarget.messageId}
+          targetLabel={reportTarget.label}
+          onClose={() => setReportTarget(null)}
+          onSubmitted={() => {
+            setReportTarget(null);
+            setErrorBanner("Report submitted for moderation review.");
+          }}
         />
       )}
 

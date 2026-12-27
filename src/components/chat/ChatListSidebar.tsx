@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MessageSquarePlus, Search, Users } from 'lucide-react';
+import { Archive, MessageSquarePlus, Search, Users } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import {
@@ -10,7 +10,7 @@ import {
 import { cn } from '../../lib/utils';
 import type { ConversationSummary } from '../../types/database';
 
-type FilterTab = 'all' | 'direct' | 'group' | 'unread';
+type FilterTab = 'all' | 'direct' | 'group' | 'unread' | 'archived';
 
 interface ChatListSidebarProps {
   conversations: ConversationSummary[];
@@ -34,8 +34,16 @@ export function ChatListSidebar({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterTab>('all');
 
+  const archivedCount = conversations.filter((c) => c.myMember.archived).length;
   const q = search.trim().toLowerCase();
+
   const filtered = conversations.filter((item) => {
+    if (filter === 'archived') {
+      if (!item.myMember.archived) return false;
+    } else if (item.myMember.archived) {
+      return false;
+    }
+
     if (filter === 'direct' && item.conversation.type !== 'direct') return false;
     if (filter === 'group' && item.conversation.type === 'direct') return false;
     if (filter === 'unread' && item.myMember.unread_count <= 0) return false;
@@ -53,7 +61,8 @@ export function ChatListSidebar({
           <div>
             <h1 className="text-lg font-bold tracking-tight">Chats</h1>
             <p className="text-[11px] text-[var(--text-muted)]">
-              {conversations.length} conversation{conversations.length === 1 ? '' : 's'}
+              {conversations.length - archivedCount} active
+              {archivedCount > 0 ? ` · ${archivedCount} archived` : ''}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -70,8 +79,8 @@ export function ChatListSidebar({
             <Button
               size="sm"
               onClick={onFindUsers}
-              title="Start a chat"
-              aria-label="Start a new chat"
+              title="Message by @username"
+              aria-label="Start a new chat by username"
               icon={<MessageSquarePlus className="h-3.5 w-3.5" />}
             >
               New
@@ -97,6 +106,7 @@ export function ChatListSidebar({
               { id: 'unread', label: 'Unread' },
               { id: 'direct', label: 'Direct' },
               { id: 'group', label: 'Groups' },
+              { id: 'archived', label: archivedCount > 0 ? `Archived (${archivedCount})` : 'Archived' },
             ] as const
           ).map((tab) => (
             <button
@@ -104,12 +114,13 @@ export function ChatListSidebar({
               type="button"
               onClick={() => setFilter(tab.id)}
               className={cn(
-                'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0',
+                'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0',
                 filter === tab.id
                   ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]'
                   : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]',
               )}
             >
+              {tab.id === 'archived' && <Archive className="h-3 w-3" />}
               {tab.label}
             </button>
           ))}
@@ -132,12 +143,18 @@ export function ChatListSidebar({
         ) : filtered.length === 0 ? (
           <div className="px-5 py-10 text-center space-y-2">
             <p className="text-sm font-medium text-[var(--text-primary)]">
-              {conversations.length === 0 ? 'No conversations yet' : 'No matching chats'}
+              {filter === 'archived'
+                ? 'No archived chats'
+                : conversations.length === 0
+                  ? 'No conversations yet'
+                  : 'No matching chats'}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
-              {conversations.length === 0
-                ? 'Start a direct chat from Contacts or create a new group.'
-                : 'Try a different search query or filter.'}
+              {filter === 'archived'
+                ? 'Archive any conversation from Chat Info to keep your inbox tidy.'
+                : conversations.length === 0
+                  ? 'Tap New to message by @username or create a group.'
+                  : 'Try a different search query or filter.'}
             </p>
           </div>
         ) : (

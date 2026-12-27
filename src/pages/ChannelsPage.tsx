@@ -1,25 +1,30 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Megaphone, Plus, Send, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Megaphone, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { formatRelativeTime } from '../lib/utils';
-import type { ChannelPostRecord, ChannelRecord } from '../types/database';
+import type { ChannelPostReactionRecord, ChannelPostRecord, ChannelRecord } from '../types/database';
+
+const CHANNEL_REACTIONS = ['👍', '❤️', '🔥', '🎉', '😮'];
 
 export function ChannelsPage() {
   const { authUser } = useAuth();
   const [channels, setChannels] = useState<ChannelRecord[]>([]);
   const [followedIds, setFollowedIds] = useState<Set<string>>(() => new Set());
   const [active, setActive] = useState<ChannelRecord | null>(null);
+  const [search, setSearch] = useState('');
   const [posts, setPosts] = useState<ChannelPostRecord[]>([]);
+  const [reactions, setReactions] = useState<ChannelPostReactionRecord[]>([]);
   const [newPost, setNewPost] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [handle, setHandle] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
+  const [copiedHandle, setCopiedHandle] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadChannels = useCallback(async () => {
@@ -39,7 +44,17 @@ export function ChannelsPage() {
       .select('*')
       .eq('channel_id', channelId)
       .order('created_at', { ascending: false });
-    setPosts((data as ChannelPostRecord[] | null) ?? []);
+    const rows = (data as ChannelPostRecord[] | null) ?? [];
+    setPosts(rows);
+    if (rows.length > 0) {
+      const { data: rRows } = await supabase
+        .from('channel_post_reactions')
+        .select('*')
+        .in('post_id', rows.map((r) => r.id));
+      setReactions((rRows as ChannelPostReactionRecord[] | null) ?? []);
+    } else {
+      setReactions([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -48,7 +63,10 @@ export function ChannelsPage() {
 
   useEffect(() => {
     if (active) void loadPosts(active.id);
-    else setPosts([]);
+    else {
+      setPosts([]);
+      setReactions([]);
+    }
   }, [active, loadPosts]);
 
   const handleCreate = async (e: FormEvent) => {
@@ -113,6 +131,40 @@ export function ChannelsPage() {
     await loadPosts(active.id);
   };
 
+  const toggleReaction = async (postId: string, emoji: string) => {
+    if (!supabase || !authUser || !active) return;
+    const existing = reactions.find((r) => r.post_id === postId && r.user_id === authUser.id && r.emoji === emoji);
+    if (existing) {
+      await supabase.from('channel_post_reactions').delete().eq('id', existing.id);
+    } else {
+      await supabase.from('channel_post_reactions').insert({ post_id: postId, user_id: authUser.id, emoji });
+    }
+    await loadPosts(active.id);
+  };
+
+  const deleteChannel = async (ch: ChannelRecord) => {
+    if (!supabase || !window.confirm(`Delete channel "${ch.name}"? This cannot be undone.`)) return;
+    await supabase.from('channels').delete().eq('id', ch.id);
+    setActive(null);
+    await loadChannels();
+  };
+
+  const copyChannelHandle = async (handleVal: string) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/channels`);
+      setCopiedHandle(true);
+      window.setTimeout(() => setCopiedHandle(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+    void handleVal;
+  };
+
+  const q = search.trim().toLowerCase();
+  const visibleChannels = q
+    ? channels.filter((c) => c.name.toLowerCase().includes(q) || c.handle.toLowerCase().includes(q))
+    : channels;
+
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col">
       <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 flex items-center justify-between gap-3">
@@ -121,7 +173,7 @@ export function ChannelsPage() {
           <p className="text-xs text-[var(--text-muted)]">Public broadcast channels & announcements</p>
         </div>
         <Button size="sm" onClick={() => setShowCreate(true)} icon={<Plus className="h-3.5 w-3.5" />}>
-          Create Channel
+          Create
         </Button>
       </div>
 
@@ -133,34 +185,44 @@ export function ChannelsPage() {
       )}
 
       <div className="flex flex-1 overflow-hidden">
-        <div className="w-full md:w-80 shrink-0 border-r border-[var(--border-subtle)] overflow-y-auto divide-y divide-[var(--border-subtle)]">
-          {channels.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[var(--text-muted)]">
-              No channels yet. Create the first public broadcast channel.
-            </div>
-          ) : (
-            channels.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setActive(ch)}
-                className={`flex w-full items-center justify-between gap-3 p-4 text-left cursor-pointer transition-colors ${
-                  active?.id === ch.id ? 'bg-[var(--brand-soft)]/60' : 'hover:bg-[var(--bg-surface-muted)]'
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{ch.name}</p>
-                  <p className="truncate text-xs text-[var(--text-muted)]">
-                    @{ch.handle} · {ch.follower_count} follower{ch.follower_count === 1 ? '' : 's'}
-                  </p>
-                </div>
-                <Megaphone className="h-4 w-4 text-[var(--brand)] shrink-0" />
-              </button>
-            ))
-          )}
+        <div className={`${active ? 'hidden md:flex' : 'flex'} w-full md:w-80 shrink-0 flex-col border-r border-[var(--border-subtle)]`}>
+          <div className="p-3 border-b border-[var(--border-subtle)]">
+            <Input
+              placeholder="Search channels..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" />}
+            />
+          </div>
+          <div className="flex-1 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+            {visibleChannels.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                {channels.length === 0 ? 'No channels yet. Create the first public broadcast channel.' : 'No matching channels.'}
+              </div>
+            ) : (
+              visibleChannels.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setActive(ch)}
+                  className={`flex w-full items-center justify-between gap-3 p-4 text-left cursor-pointer transition-colors ${
+                    active?.id === ch.id ? 'bg-[var(--brand-soft)]/60' : 'hover:bg-[var(--bg-surface-muted)]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{ch.name}</p>
+                    <p className="truncate text-xs text-[var(--text-muted)]">
+                      @{ch.handle} · {ch.follower_count} follower{ch.follower_count === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  <Megaphone className="h-4 w-4 text-[var(--brand)] shrink-0" />
+                </button>
+              ))
+            )}
+          </div>
         </div>
 
-        <div className="hidden md:flex flex-1 flex-col overflow-hidden">
+        <div className={`${active ? 'flex' : 'hidden md:flex'} flex-1 flex-col overflow-hidden`}>
           {!active ? (
             <div className="flex flex-1 items-center justify-center">
               <EmptyState
@@ -171,48 +233,93 @@ export function ChannelsPage() {
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
-                <div className="min-w-0">
-                  <h2 className="font-bold text-base truncate">{active.name}</h2>
-                  <p className="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">
-                    <Users className="h-3 w-3" /> {active.follower_count} followers · @{active.handle}
-                  </p>
-                </div>
-                {active.owner_id !== authUser?.id && (
-                  <Button
-                    size="sm"
-                    variant={followedIds.has(active.id) ? 'secondary' : 'primary'}
-                    onClick={() => void toggleFollow(active)}
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setActive(null)}
+                    className="md:hidden rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
                   >
-                    {followedIds.has(active.id) ? 'Following' : 'Follow'}
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  <div className="min-w-0">
+                    <h2 className="font-bold text-base truncate">{active.name}</h2>
+                    <p className="text-xs text-[var(--text-muted)] inline-flex items-center gap-1">
+                      <Users className="h-3 w-3" /> {active.follower_count} followers · @{active.handle}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void copyChannelHandle(active.handle)}
+                    icon={copiedHandle ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                  >
+                    <span className="hidden sm:inline">{copiedHandle ? 'Copied' : 'Share'}</span>
                   </Button>
-                )}
+                  {active.owner_id === authUser?.id ? (
+                    <Button variant="ghost" size="sm" onClick={() => void deleteChannel(active)} icon={<Trash2 className="h-4 w-4 text-[var(--danger)]" />} />
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={followedIds.has(active.id) ? 'secondary' : 'primary'}
+                      onClick={() => void toggleFollow(active)}
+                    >
+                      {followedIds.has(active.id) ? 'Following' : 'Follow'}
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-5 space-y-3">
                 {posts.length === 0 ? (
                   <p className="py-12 text-center text-sm text-[var(--text-muted)]">No updates posted yet.</p>
                 ) : (
-                  posts.map((post) => (
-                    <article key={post.id} className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2">
-                      <p className="text-sm whitespace-pre-wrap">{post.body}</p>
-                      <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span>{formatRelativeTime(post.created_at)}</span>
-                        {active.owner_id === authUser?.id && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await supabase?.from('channel_posts').delete().eq('id', post.id);
-                              await loadPosts(active.id);
-                            }}
-                            className="text-[var(--danger)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="h-3 w-3" /> Delete
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  ))
+                  posts.map((post) => {
+                    const postReacts = reactions.filter((r) => r.post_id === post.id);
+                    return (
+                      <article key={post.id} className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+                        <p className="text-sm whitespace-pre-wrap">{post.body}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {CHANNEL_REACTIONS.map((emoji) => {
+                              const count = postReacts.filter((r) => r.emoji === emoji).length;
+                              const mine = postReacts.some((r) => r.emoji === emoji && r.user_id === authUser?.id);
+                              return (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => void toggleReaction(post.id, emoji)}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs cursor-pointer transition-colors ${
+                                    mine ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand-soft-text)]' : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                                  }`}
+                                >
+                                  <span>{emoji}</span>
+                                  {count > 0 && <span className="tabular-nums font-medium">{count}</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                            <span>{formatRelativeTime(post.created_at)}</span>
+                            {active.owner_id === authUser?.id && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await supabase?.from('channel_posts').delete().eq('id', post.id);
+                                  await loadPosts(active.id);
+                                }}
+                                className="text-[var(--danger)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" /> Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })
                 )}
               </div>
 
