@@ -34,6 +34,7 @@ import {
 } from '../lib/validation';
 import { extractErrorMessage, formatRelativeTime } from '../lib/utils';
 import { isSoundsEnabled, setSoundsEnabled } from '../lib/sounds';
+import { optimizeImageForUpload } from '../lib/mediaOptimize';
 import type {
   BlockedUserSummary,
   StorageSummary,
@@ -175,9 +176,10 @@ export function SettingsPage() {
     setBusy('avatar');
     setNotice(null);
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
+      const optimized = await optimizeImageForUpload(file, 512, 0.85);
+      const ext = optimized.name.split('.').pop()?.toLowerCase() || 'webp';
       const path = `${authUser.id}/avatar-${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
+      const { error: uploadError } = await supabase.storage.from('avatars').upload(path, optimized, { upsert: true, contentType: optimized.type, cacheControl: '31536000' });
       if (uploadError) {
         setNotice({ kind: 'err', text: uploadError.message });
         return;

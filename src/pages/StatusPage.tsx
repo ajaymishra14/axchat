@@ -14,6 +14,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import { fetchProfilesByIds } from '../lib/profiles';
+import { optimizeImageForUpload } from '../lib/mediaOptimize';
 import { formatRelativeTime } from '../lib/utils';
 import type { StatusRecord, StatusViewRecord } from '../types/database';
 
@@ -95,11 +96,12 @@ export function StatusPage() {
 
     setBusy(true);
     setNotice(null);
-    const ext = file.name.split('.').pop()?.toLowerCase() || (isVideo ? 'mp4' : 'jpg');
+    const optimized = isImage ? await optimizeImageForUpload(file, 1440, 0.82) : file;
+    const ext = optimized.name.split('.').pop()?.toLowerCase() || (isVideo ? 'mp4' : 'webp');
     const path = `${authUser.id}/status-${Date.now()}.${ext}`;
     const { error: upErr } = await supabase.storage
       .from('statuses')
-      .upload(path, file, { contentType: file.type });
+      .upload(path, optimized, { contentType: optimized.type, cacheControl: '86400' });
 
     if (upErr) {
       setBusy(false);

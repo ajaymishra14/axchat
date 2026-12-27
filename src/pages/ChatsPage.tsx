@@ -32,6 +32,8 @@ import { usePresence } from '../hooks/usePresence';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { supabase } from '../lib/supabase';
 import { fetchProfilesByIds } from '../lib/profiles';
+import { primeSignedUrls } from '../lib/signedUrlCache';
+import { optimizeImageForUpload } from '../lib/mediaOptimize';
 import {
   formatDateDivider,
   formatDisappearingLabel,
@@ -83,6 +85,9 @@ export function ChatsPage() {
   const [unreadDividerCount, setUnreadDividerCount] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
+  const msgRefreshTimerRef = useRef<number | null>(null);
+  const activeMsgIdsRef = useRef<Set<string>>(new Set());
+  const activePollIdsRef = useRef<Set<string>>(new Set());
   const [activeCall, setActiveCall] = useState<{ id: string; type: 'audio' | 'video'; peerName: string; isInitiator: boolean; initialScreenShare?: boolean } | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{ userId?: string; messageId?: string; label: string } | null>(null);
@@ -249,6 +254,12 @@ export function ChatsPage() {
         reactionsByMsg.set(r.message_id, list);
       }
 
+      const attRows = (attachments as AttachmentRecord[] | null) ?? [];
+      // Single batched Storage request for ALL media in this conversation!
+      void primeSignedUrls(attRows);
+      activeMsgIdsRef.current = new Set(msgIds);
+      activePollIdsRef.current = new Set(pollIds);
+
       const attsByMsg = new Map<string, AttachmentRecord[]>();
       for (const a of (attachments as AttachmentRecord[] | null) ?? []) {
         const list = attsByMsg.get(a.message_id) ?? [];
@@ -383,7 +394,7 @@ export function ChatsPage() {
     };
     const ch = supabase
       .channel(`axchat:global-convs:${authUser.id}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, debouncedRefresh)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversations" }, debouncedRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "conversation_members", filter: `user_id=eq.${authUser.id}` }, debouncedRefresh)
       .subscribe();
     return () => {
@@ -400,35 +411,45 @@ export function ChatsPage() {
   useEffect(() => {
     if (!supabase || !authUser || !activeId) return;
 
+    const scheduleMsgReload = () => {
+      if (msgRefreshTimerRef.current) window.clearTimeout(msgRefreshTimerRef.current);
+      msgRefreshTimerRef.current = window.setTimeout(() => {
+        void loadMessages(activeId);
+      }, 300);
+    };
+
     const msgChannel = supabase
       .channel(`axchat:conv:${activeId}`)
       .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${activeId}` },
+        "postgres_changes",
+        { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${activeId}` },
         () => {
-          void loadMessages(activeId);
+          scheduleMsgReload();
           void loadConversations();
         },
       )
       .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'message_reactions' },
-        () => {
-          void loadMessages(activeId);
+        "postgres_changes",
+        { event: "*", schema: "public", table: "message_reactions" },
+        (payload) => {
+          const mid = ((payload.new as { message_id?: string })?.message_id) ?? ((payload.old as { message_id?: string })?.message_id);
+          if (mid && activeMsgIdsRef.current.has(mid)) scheduleMsgReload();
         },
       )
       .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'message_receipts' },
-        () => {
-          void loadMessages(activeId);
+        "postgres_changes",
+        { event: "*", schema: "public", table: "message_receipts" },
+        (payload) => {
+          const mid = ((payload.new as { message_id?: string })?.message_id) ?? ((payload.old as { message_id?: string })?.message_id);
+          if (mid && activeMsgIdsRef.current.has(mid)) scheduleMsgReload();
         },
       )
       .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'poll_votes' },
-        () => {
-          void loadMessages(activeId);
+        "postgres_changes",
+        { event: "*", schema: "public", table: "poll_votes" },
+        (payload) => {
+          const pid = ((payload.new as { poll_id?: string })?.poll_id) ?? ((payload.old as { poll_id?: string })?.poll_id);
+          if (pid && activePollIdsRef.current.has(pid)) scheduleMsgReload();
         },
       )
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
@@ -450,6 +471,7 @@ export function ChatsPage() {
     typingChannelRef.current = msgChannel;
 
     return () => {
+      if (msgRefreshTimerRef.current) window.clearTimeout(msgRefreshTimerRef.current);
       typingChannelRef.current = null;
       void supabase?.removeChannel(msgChannel);
     };
@@ -476,12 +498,13 @@ export function ChatsPage() {
     isViewOnce = false,
   ) => {
     if (!supabase || !authUser || !activeId) return;
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const optimized = messageType === "image" ? await optimizeImageForUpload(file) : file;
+    const safeName = optimized.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const path = `${activeId}/${authUser.id}/${Date.now()}-${safeName}`;
 
     const { error: upErr } = await supabase.storage
       .from("media")
-      .upload(path, file, { contentType: file.type || "application/octet-stream" });
+      .upload(path, optimized, { contentType: optimized.type || "application/octet-stream", cacheControl: "31536000" });
 
     if (upErr) {
       setErrorBanner(upErr.message);
@@ -511,9 +534,9 @@ export function ChatsPage() {
       uploader_id: authUser.id,
       storage_bucket: "media",
       storage_path: path,
-      file_name: file.name,
-      mime_type: file.type || "application/octet-stream",
-      size_bytes: file.size,
+      file_name: optimized.name,
+      mime_type: optimized.type || "application/octet-stream",
+      size_bytes: optimized.size,
       duration_seconds: durationSeconds ?? null,
     });
 

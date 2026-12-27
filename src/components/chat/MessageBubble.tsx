@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import {
   Bookmark,
   Check,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
+import { getCachedSignedUrlSync, getSignedUrlCached } from '../../lib/signedUrlCache';
 import {
   extractFirstUrl,
   formatMessageTime,
@@ -80,7 +81,7 @@ function renderInlineFormatted(text: string, isOwn: boolean): ReactNode[] {
   });
 }
 
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   message,
   isOwn,
   showSenderName,
@@ -110,14 +111,25 @@ export function MessageBubble({
 
   useEffect(() => {
     const atts = message.attachments ?? [];
-    if (!supabase || atts.length === 0 || message.is_view_once) return;
+    if (atts.length === 0 || message.is_view_once) return;
     let active = true;
+    const immediate: Record<string, string> = {};
+    const missing: typeof atts = [];
+    for (const att of atts) {
+      const hit = getCachedSignedUrlSync(att.storage_bucket, att.storage_path);
+      if (hit) immediate[att.id] = hit;
+      else missing.push(att);
+    }
+    if (Object.keys(immediate).length > 0) setSignedUrls(immediate);
+    if (missing.length === 0) return;
     (async () => {
-      const next: Record<string, string> = {};
-      for (const att of atts) {
-        const { data } = await supabase!.storage.from(att.storage_bucket).createSignedUrl(att.storage_path, 3600);
-        if (data?.signedUrl) next[att.id] = data.signedUrl;
-      }
+      const next: Record<string, string> = { ...immediate };
+      await Promise.all(
+        missing.map(async (att) => {
+          const url = await getSignedUrlCached(att.storage_bucket, att.storage_path);
+          if (url) next[att.id] = url;
+        }),
+      );
       if (active) setSignedUrls(next);
     })();
     return () => { active = false; };
@@ -313,13 +325,13 @@ export function MessageBubble({
                 const url = signedUrls[att.id];
                 if (!url) return <p key={att.id} className="text-xs opacity-75">Loading {att.file_name}...</p>;
                 if (att.mime_type.startsWith('image/')) {
-                  return <button key={att.id} type="button" onClick={() => setLightbox({ url, name: att.file_name })} className="block cursor-zoom-in"><img src={url} alt={att.file_name} className="max-h-64 rounded-xl object-cover" /></button>;
+                  return <button key={att.id} type="button" onClick={() => setLightbox({ url, name: att.file_name })} className="block cursor-zoom-in"><img src={url} alt={att.file_name} loading="lazy" decoding="async" className="max-h-64 rounded-xl object-cover" /></button>;
                 }
                 if (att.mime_type.startsWith('video/')) {
-                  return <video key={att.id} src={url} controls className="max-h-64 rounded-xl" />;
+                  return <video key={att.id} src={url} controls preload="metadata" className="max-h-64 rounded-xl" />;
                 }
                 if (att.mime_type.startsWith('audio/') || message.message_type === 'voice') {
-                  return <audio key={att.id} src={url} controls className="w-56 sm:w-64 h-10" />;
+                  return <audio key={att.id} src={url} controls preload="metadata" className="w-56 sm:w-64 h-10" />;
                 }
                 return (
                   <a
@@ -479,4 +491,4 @@ export function MessageBubble({
       )}
     </div>
   );
-}
+});
