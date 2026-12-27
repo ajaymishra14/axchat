@@ -119,6 +119,7 @@ export interface ConversationSummary {
   myMember: ConversationMember;
   members: ConversationMember[];
   otherProfile: ConversationMember['profile'] | null;
+  otherNickname?: string | null;
 }
 
 export interface MessageReceipt {

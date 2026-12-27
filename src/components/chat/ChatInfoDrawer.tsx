@@ -14,6 +14,9 @@ import {
   Image as ImageIcon,
   Link2,
   LogOut,
+  Monitor,
+  Phone,
+  Video,
   NotebookPen,
   Palette,
   Pin,
@@ -29,6 +32,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { supabase } from '../../lib/supabase';
+import { fetchProfilesByIds, saveContactName } from '../../lib/profiles';
 import {
   DISAPPEARING_OPTIONS,
   extractFirstUrl,
@@ -64,6 +68,7 @@ interface ChatInfoDrawerProps {
   onRefreshConversations: () => Promise<void>;
   onLeaveConversation: () => Promise<void>;
   onReportUser: (userId: string, label: string) => void;
+  onStartCall?: (type: 'audio' | 'video', screenShare?: boolean) => void;
 }
 
 export function ChatInfoDrawer({
@@ -83,6 +88,7 @@ export function ChatInfoDrawer({
   onRefreshConversations,
   onLeaveConversation,
   onReportUser,
+  onStartCall,
 }: ChatInfoDrawerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState<DrawerTab>('overview');
@@ -103,7 +109,10 @@ export function ChatInfoDrawer({
   // Shared note
   const [noteContent, setNoteContent] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
+  const [savedNameInput, setSavedNameInput] = useState(summary.otherNickname ?? '');
+  const [nameSavedOk, setNameSavedOk] = useState(false);
 
+  useEffect(() => { setSavedNameInput(summary.otherNickname ?? ''); }, [summary.otherNickname, summary.conversation.id]);
   const convId = summary.conversation.id;
   const isGroup = summary.conversation.type !== 'direct';
   const isAdmin = summary.myMember.role === 'owner' || summary.myMember.role === 'admin';
@@ -143,11 +152,12 @@ export function ChatInfoDrawer({
 
   useEffect(() => {
     if (!showAddMember || !supabase) return;
-    void supabase
-      .from('contacts')
-      .select('*, profile:profiles!contacts_contact_id_fkey(*)')
-      .eq('owner_id', currentUserId)
-      .then(({ data }) => setContacts((data as ContactRecord[] | null) ?? []));
+    (async () => {
+      const { data } = await supabase!.from("contacts").select("*").eq("owner_id", currentUserId);
+      const rows = (data as ContactRecord[] | null) ?? [];
+      const pMap = await fetchProfilesByIds(rows.map((r) => r.contact_id));
+      setContacts(rows.map((r) => ({ ...r, profile: pMap.get(r.contact_id) as ContactRecord["profile"] })));
+    })();
   }, [showAddMember, currentUserId]);
 
   const handleCreateEvent = async (e: FormEvent) => {
@@ -225,16 +235,52 @@ export function ChatInfoDrawer({
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        <div className="text-center space-y-2">
+        <div className="text-center space-y-3">
           <div className="flex justify-center">
             <Avatar name={name} src={avatar} size="xl" />
           </div>
           <div>
             <p className="font-bold text-base">{name}</p>
             <p className="text-xs text-[var(--text-muted)]">
-              {isGroup ? `${summary.members.length} members` : `@${summary.otherProfile?.username ?? 'user'}`}
+              {isGroup ? `${summary.members.length} members` : `@${summary.otherProfile?.username ?? "user"}`}
             </p>
           </div>
+          {onStartCall && (
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <button type="button" onClick={() => onStartCall("audio", false)} className="flex flex-col items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-2 text-[11px] font-medium hover:bg-[var(--bg-surface-muted)] cursor-pointer">
+                <Phone className="h-4 w-4 text-[var(--brand)]" /> Voice
+              </button>
+              <button type="button" onClick={() => onStartCall("video", false)} className="flex flex-col items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-2 text-[11px] font-medium hover:bg-[var(--bg-surface-muted)] cursor-pointer">
+                <Video className="h-4 w-4 text-[var(--brand)]" /> Video
+              </button>
+              <button type="button" onClick={() => onStartCall("video", true)} className="flex flex-col items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-2 text-[11px] font-medium hover:bg-[var(--bg-surface-muted)] cursor-pointer">
+                <Monitor className="h-4 w-4 text-[var(--brand)]" /> Share
+              </button>
+            </div>
+          )}
+          {!isGroup && summary.otherProfile && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await saveContactName(currentUserId, summary.otherProfile!.id, savedNameInput);
+                setNameSavedOk(true);
+                window.setTimeout(() => setNameSavedOk(false), 1500);
+                await onRefreshConversations();
+              }}
+              className="flex gap-1.5 text-left"
+            >
+              <input
+                type="text"
+                value={savedNameInput}
+                onChange={(e) => setSavedNameInput(e.target.value)}
+                placeholder="Save custom name..."
+                className="h-8 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--brand)]"
+              />
+              <Button type="submit" size="sm" variant="secondary">
+                {nameSavedOk ? "Saved" : "Save"}
+              </Button>
+            </form>
+          )}
         </div>
 
         {/* Search inside conversation */}

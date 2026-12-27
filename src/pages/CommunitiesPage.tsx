@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Compass, Copy, KeyRound, MessageSquare, Plus, Users, X } from 'lucide-react';
+import { Check, Compass, Copy, KeyRound, MessageSquare, Monitor, Phone, Plus, Users, Video, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { EmptyState } from '../components/ui/EmptyState';
+import { CallModal } from '../components/call/CallModal';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 
@@ -29,6 +30,12 @@ export function CommunitiesPage() {
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeCall, setActiveCall] = useState<{
+    id: string;
+    type: 'audio' | 'video';
+    peerName: string;
+    initialScreenShare?: boolean;
+  } | null>(null);
 
   const loadCommunities = useCallback(async () => {
     if (!supabase || !authUser) {
@@ -49,6 +56,20 @@ export function CommunitiesPage() {
   useEffect(() => {
     void loadCommunities();
   }, [loadCommunities]);
+
+  const startCommunityCall = async (c: CommunityRow, type: 'audio' | 'video', screenShare = false) => {
+    if (!supabase) return;
+    setError(null);
+    const { data: callId, error: err } = await supabase.rpc('ring_call', {
+      p_conversation_id: c.conversation_id,
+      p_call_type: type,
+    });
+    if (err || !callId) {
+      setError(err?.message ?? 'Could not start call.');
+      return;
+    }
+    setActiveCall({ id: callId as string, type, peerName: c.name, initialScreenShare: screenShare });
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -113,7 +134,7 @@ export function CommunitiesPage() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-lg font-bold tracking-tight">Communities</h1>
-            <p className="text-xs text-[var(--text-muted)]">Announcement spaces, events & invite-code groups</p>
+            <p className="text-xs text-[var(--text-muted)]">Announcement spaces, events, calls & screen sharing</p>
           </div>
           <Button size="sm" onClick={() => setShowCreate(true)} icon={<Plus className="h-3.5 w-3.5" />}>
             New Community
@@ -122,16 +143,9 @@ export function CommunitiesPage() {
 
         <form onSubmit={handleJoinByCode} className="flex gap-2">
           <div className="flex-1">
-            <Input
-              placeholder="Have a group or community invite code? Paste it to join..."
-              value={inviteInput}
-              onChange={(e) => setInviteInput(e.target.value)}
-              leftIcon={<KeyRound className="h-4 w-4" />}
-            />
+            <Input placeholder="Have a group or community invite code? Paste it to join..." value={inviteInput} onChange={(e) => setInviteInput(e.target.value)} leftIcon={<KeyRound className="h-4 w-4" />} />
           </div>
-          <Button type="submit" variant="secondary" loading={busy} disabled={!inviteInput.trim()}>
-            Join
-          </Button>
+          <Button type="submit" variant="secondary" loading={busy} disabled={!inviteInput.trim()}>Join</Button>
         </form>
       </div>
 
@@ -163,32 +177,30 @@ export function CommunitiesPage() {
                     </div>
                     <div className="min-w-0">
                       <h2 className="truncate font-bold text-sm">{c.name}</h2>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        Created {new Date(c.created_at).toLocaleDateString()}
-                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">Created {new Date(c.created_at).toLocaleDateString()}</p>
                     </div>
                   </div>
-                  {c.description && (
-                    <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-1">{c.description}</p>
-                  )}
+                  {c.description && <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-1">{c.description}</p>}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
-                  {c.invite_code && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void copyInvite(c)}
-                      icon={copiedId === c.id ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
-                    >
-                      {copiedId === c.id ? 'Copied' : 'Invite Code'}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-1">
+                    <Button variant="ghost" size="sm" title="Voice call" onClick={() => void startCommunityCall(c, 'audio', false)}>
+                      <Phone className="h-4 w-4 text-[var(--brand)]" />
                     </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    onClick={() => navigate(`/chats?c=${encodeURIComponent(c.conversation_id)}`)}
-                    icon={<MessageSquare className="h-3.5 w-3.5" />}
-                  >
+                    <Button variant="ghost" size="sm" title="Video call" onClick={() => void startCommunityCall(c, 'video', false)}>
+                      <Video className="h-4 w-4 text-[var(--brand)]" />
+                    </Button>
+                    <Button variant="ghost" size="sm" title="Share screen" onClick={() => void startCommunityCall(c, 'video', true)}>
+                      <Monitor className="h-4 w-4 text-[var(--brand)]" />
+                    </Button>
+                    {c.invite_code && (
+                      <Button variant="ghost" size="sm" title="Copy invite code" onClick={() => void copyInvite(c)}>
+                        {copiedId === c.id ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
+                      </Button>
+                    )}
+                  </div>
+                  <Button size="sm" onClick={() => navigate(`/chats?c=${encodeURIComponent(c.conversation_id)}`)} icon={<MessageSquare className="h-3.5 w-3.5" />}>
                     Open Chat
                   </Button>
                 </div>
@@ -203,9 +215,7 @@ export function CommunitiesPage() {
           <div className="w-full max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold">Create Community</h2>
-              <button type="button" onClick={() => setShowCreate(false)} className="cursor-pointer text-[var(--text-muted)]">
-                <X className="h-5 w-5" />
-              </button>
+              <button type="button" onClick={() => setShowCreate(false)} className="cursor-pointer text-[var(--text-muted)]"><X className="h-5 w-5" /></button>
             </div>
             <form onSubmit={handleCreate} className="space-y-4">
               <Input label="Community Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Builders Club" maxLength={80} />
@@ -217,6 +227,17 @@ export function CommunitiesPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {activeCall && (
+        <CallModal
+          callId={activeCall.id}
+          peerName={activeCall.peerName}
+          callType={activeCall.type}
+          isInitiator
+          initialScreenShare={activeCall.initialScreenShare}
+          onClose={() => setActiveCall(null)}
+        />
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { supabase } from '../../lib/supabase';
+import { fetchProfilesByIds } from '../../lib/profiles';
 import type { ContactRecord } from '../../types/database';
 
 interface NewGroupModalProps {
@@ -22,13 +23,12 @@ export function NewGroupModal({ userId, onClose, onCreated }: NewGroupModalProps
 
   useEffect(() => {
     if (!supabase) return;
-    void supabase
-      .from('contacts')
-      .select('*, profile:profiles!contacts_contact_id_fkey(*)')
-      .eq('owner_id', userId)
-      .then(({ data }) => {
-        setContacts((data as ContactRecord[] | null) ?? []);
-      });
+    void (async () => {
+      const { data } = await supabase!.from("contacts").select("*").eq("owner_id", userId);
+      const rows = (data as ContactRecord[] | null) ?? [];
+      const pMap = await fetchProfilesByIds(rows.map((r) => r.contact_id));
+      setContacts(rows.map((r) => ({ ...r, profile: pMap.get(r.contact_id) as ContactRecord["profile"] })));
+    })();
   }, [userId]);
 
   const toggleMember = (id: string) => {

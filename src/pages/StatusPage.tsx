@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import { fetchProfilesByIds } from '../lib/profiles';
 import { formatRelativeTime } from '../lib/utils';
 import type { StatusRecord, StatusViewRecord } from '../types/database';
 
@@ -41,13 +42,14 @@ export function StatusPage() {
       return;
     }
     const { data, error } = await supabase
-      .from('statuses')
-      .select('*, author:profiles!statuses_user_id_fkey(id,username,display_name,avatar_url)')
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false });
-
+      .from("statuses")
+      .select("*")
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false });
     if (error) setNotice(error.message);
-    setStatuses((data as StatusRecord[] | null) ?? []);
+    const rows = (data as StatusRecord[] | null) ?? [];
+    const pMap = await fetchProfilesByIds(rows.map((r) => r.user_id));
+    setStatuses(rows.map((r) => ({ ...r, author: pMap.get(r.user_id) })));
     setLoading(false);
   }, [authUser]);
 
@@ -144,11 +146,13 @@ export function StatusPage() {
       );
     } else {
       const { data } = await supabase
-        .from('status_views')
-        .select('*, viewer:profiles!status_views_viewer_id_fkey(id,username,display_name,avatar_url)')
-        .eq('status_id', s.id)
-        .order('viewed_at', { ascending: false });
-      setViewers((data as StatusViewRecord[] | null) ?? []);
+        .from("status_views")
+        .select("*")
+        .eq("status_id", s.id)
+        .order("viewed_at", { ascending: false });
+      const vRows = (data as StatusViewRecord[] | null) ?? [];
+      const vMap = await fetchProfilesByIds(vRows.map((v) => v.viewer_id));
+      setViewers(vRows.map((v) => ({ ...v, viewer: vMap.get(v.viewer_id) })));
     }
   };
 

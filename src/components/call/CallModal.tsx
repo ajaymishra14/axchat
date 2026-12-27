@@ -21,6 +21,7 @@ interface CallModalProps {
   peerName: string;
   callType: 'audio' | 'video';
   isInitiator: boolean;
+  initialScreenShare?: boolean;
   onClose: () => void;
 }
 
@@ -29,6 +30,7 @@ export function CallModal({
   peerName,
   callType,
   isInitiator,
+  initialScreenShare = false,
   onClose,
 }: CallModalProps) {
   const [status, setStatus] = useState<string>(isInitiator ? 'Calling...' : 'Connecting...');
@@ -153,6 +155,26 @@ export function CallModal({
             localVideoRef.current.srcObject = stream;
           }
 
+          if (initialScreenShare) {
+            try {
+              const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+              screenStreamRef.current = display;
+              const sTrack = display.getVideoTracks()[0];
+              if (sTrack) {
+                const vSender = pc.getSenders().find((sd) => sd.track?.kind === "video");
+                if (vSender) await vSender.replaceTrack(sTrack);
+                else pc.addTrack(sTrack, display);
+                if (localVideoRef.current) localVideoRef.current.srcObject = display;
+                setScreenSharing(true);
+                sTrack.onended = () => {
+                  setScreenSharing(false);
+                };
+              }
+            } catch {
+              // user cancelled screen share picker; continue call with audio/video
+            }
+          }
+
           if (isInitiator) {
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
@@ -173,7 +195,7 @@ export function CallModal({
       pc.close();
       void supabase?.removeChannel(channel);
     };
-  }, [callId, callType, isInitiator, onClose]);
+  }, [callId, callType, initialScreenShare, isInitiator, onClose]);
 
   const toggleMic = () => {
     const next = !micOn;

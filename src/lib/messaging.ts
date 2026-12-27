@@ -10,14 +10,18 @@ export const DISAPPEARING_OPTIONS = [
 ] as const;
 
 export function getConversationDisplayName(summary: ConversationSummary): string {
-  if (summary.conversation.type === 'direct') {
-    return (
-      summary.otherProfile?.display_name ??
-      summary.otherProfile?.username ??
-      'Direct Message'
-    );
+  if (summary.conversation.type === "direct") {
+    const saved = summary.otherNickname?.trim();
+    if (saved) return saved;
+    const display = summary.otherProfile?.display_name?.trim();
+    if (display) return display;
+    const uname = summary.otherProfile?.username?.trim();
+    if (uname) return `@${uname}`;
+    const title = summary.conversation.title?.trim();
+    if (title) return title;
+    return "Contact";
   }
-  return summary.conversation.title?.trim() || 'Untitled Group';
+  return summary.conversation.title?.trim() || "Untitled Group";
 }
 
 export function getConversationAvatar(summary: ConversationSummary): string | null {

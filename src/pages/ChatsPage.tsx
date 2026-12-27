@@ -5,6 +5,7 @@ import {
   Clock,
   Info,
   MessageSquare,
+  Monitor,
   Phone,
   Pin,
   UserPlus,
@@ -25,6 +26,7 @@ import { ReportModal } from '../components/chat/ReportModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePresence } from '../hooks/usePresence';
 import { supabase } from '../lib/supabase';
+import { fetchProfilesByIds } from '../lib/profiles';
 import {
   formatDateDivider,
   formatDisappearingLabel,
@@ -67,7 +69,7 @@ export function ChatsPage() {
   const [showInfo, setShowInfo] = useState(false);
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [showNewByUsername, setShowNewByUsername] = useState(false);
-  const [activeCall, setActiveCall] = useState<{ id: string; type: 'audio' | 'video'; peerName: string; isInitiator: boolean } | null>(null);
+  const [activeCall, setActiveCall] = useState<{ id: string; type: 'audio' | 'video'; peerName: string; isInitiator: boolean; initialScreenShare?: boolean } | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{ userId?: string; messageId?: string; label: string } | null>(null);
 
@@ -100,19 +102,28 @@ export function ChatsPage() {
 
     const convIds = myMemberships.map((m) => m.conversation_id as string);
 
-    const [{ data: convRows }, { data: allMembers }] = await Promise.all([
+    const [{ data: convRows }, { data: allMembers }, { data: myContacts }] = await Promise.all([
       supabase
-        .from('conversations')
-        .select('*')
-        .in('id', convIds)
-        .order('last_message_at', { ascending: false, nullsFirst: false }),
+        .from("conversations")
+        .select("*")
+        .in("id", convIds)
+        .order("last_message_at", { ascending: false, nullsFirst: false }),
       supabase
-        .from('conversation_members')
-        .select(
-          '*, profile:profiles!conversation_members_user_id_fkey(id,username,display_name,avatar_url,is_online,last_seen_at,bio)',
-        )
-        .in('conversation_id', convIds),
+        .from("conversation_members")
+        .select("*")
+        .in("conversation_id", convIds),
+      supabase
+        .from("contacts")
+        .select("contact_id, nickname")
+        .eq("owner_id", authUser.id),
     ]);
+
+    const rawMembers = (allMembers as ConversationMember[] | null) ?? [];
+    const profileMap = await fetchProfilesByIds(rawMembers.map((m) => m.user_id));
+    const nicknameMap = new Map<string, string>();
+    for (const c of (myContacts as Array<{ contact_id: string; nickname: string | null }> | null) ?? []) {
+      if (c.nickname?.trim()) nicknameMap.set(c.contact_id, c.nickname.trim());
+    }
 
     const myMap = new Map<string, ConversationMember>();
     for (const m of myMemberships as ConversationMember[]) {
@@ -120,9 +131,19 @@ export function ChatsPage() {
     }
 
     const membersByConv = new Map<string, ConversationMember[]>();
-    for (const m of (allMembers as ConversationMember[] | null) ?? []) {
+    for (const m of rawMembers) {
+      const prof = profileMap.get(m.user_id);
+      const enriched: ConversationMember = {
+        ...m,
+        profile: prof
+          ? {
+              ...prof,
+              display_name: nicknameMap.get(m.user_id) ?? prof.display_name,
+            }
+          : undefined,
+      };
       const list = membersByConv.get(m.conversation_id) ?? [];
-      list.push(m);
+      list.push(enriched);
       membersByConv.set(m.conversation_id, list);
     }
 
@@ -131,11 +152,10 @@ export function ChatsPage() {
       const myMember = myMap.get(conv.id);
       if (!myMember) continue;
       const members = membersByConv.get(conv.id) ?? [];
-      const otherProfile =
-        conv.type === 'direct'
-          ? (members.find((m) => m.user_id !== authUser.id)?.profile ?? null)
-          : null;
-      summaries.push({ conversation: conv, myMember, members, otherProfile });
+      const otherMember = conv.type === "direct" ? members.find((m) => m.user_id !== authUser.id) : undefined;
+      const otherProfile = otherMember?.user_id ? (profileMap.get(otherMember.user_id) ?? otherMember.profile ?? null) : null;
+      const otherNickname = otherMember?.user_id ? (nicknameMap.get(otherMember.user_id) ?? null) : null;
+      summaries.push({ conversation: conv, myMember, members, otherProfile, otherNickname });
     }
 
     setConversations(summaries);
@@ -511,7 +531,7 @@ export function ChatsPage() {
     await loadConversations();
   };
 
-  const startCall = async (type: "audio" | "video") => {
+  const startCall = async (type: "audio" | "video", initialScreenShare = false) => {
     if (!supabase || !authUser || !activeSummary) return;
     const { data, error } = await supabase.rpc("ring_call", {
       p_conversation_id: activeSummary.conversation.id,
@@ -526,6 +546,7 @@ export function ChatsPage() {
       type,
       peerName: getConversationDisplayName(activeSummary),
       isInitiator: true,
+      initialScreenShare,
     });
   };
 
@@ -861,6 +882,14 @@ export function ChatsPage() {
                   icon={<Video className="h-4 w-4" />}
                 />
                 <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void startCall("video", true)}
+                  aria-label="Share screen"
+                  title="Start call with screen sharing"
+                  icon={<Monitor className="h-4 w-4" />}
+                />
+                <Button
                   variant={showInfo ? 'secondary' : 'ghost'}
                   size="sm"
                   onClick={() => setShowInfo((p) => !p)}
@@ -1010,6 +1039,7 @@ export function ChatsPage() {
                 await loadConversations();
               }}
               onReportUser={(userId, label) => setReportTarget({ userId, label })}
+              onStartCall={(type, share) => { setShowInfo(false); void startCall(type, share); }}
             />
           </div>
         </div>
@@ -1042,6 +1072,7 @@ export function ChatsPage() {
           peerName={activeCall.peerName}
           callType={activeCall.type}
           isInitiator={activeCall.isInitiator}
+          initialScreenShare={activeCall.initialScreenShare}
           onClose={() => setActiveCall(null)}
         />
       )}

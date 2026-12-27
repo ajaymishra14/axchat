@@ -18,6 +18,7 @@ import { Button } from '../ui/Button';
 import { EmojiStickerPicker } from './EmojiStickerPicker';
 import { loadLocalDraft, saveLocalDraft } from '../../lib/messaging';
 import { supabase } from '../../lib/supabase';
+import { fetchProfilesByIds } from '../../lib/profiles';
 import type { ContactRecord, MessageRecord } from '../../types/database';
 
 interface MessageComposerProps {
@@ -85,11 +86,12 @@ export function MessageComposer({
 
   useEffect(() => {
     if (!showContacts || !supabase) return;
-    void supabase
-      .from('contacts')
-      .select('*, profile:profiles!contacts_contact_id_fkey(*)')
-      .eq('owner_id', userId)
-      .then(({ data }) => setContacts((data as ContactRecord[] | null) ?? []));
+    void (async () => {
+      const { data } = await supabase!.from("contacts").select("*").eq("owner_id", userId);
+      const rows = (data as ContactRecord[] | null) ?? [];
+      const pMap = await fetchProfilesByIds(rows.map((r) => r.contact_id));
+      setContacts(rows.map((r) => ({ ...r, profile: pMap.get(r.contact_id) as ContactRecord["profile"] })));
+    })();
   }, [showContacts, userId]);
 
   useEffect(() => {
