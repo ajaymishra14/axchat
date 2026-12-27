@@ -106,6 +106,7 @@ export interface ConversationMember {
   role: MemberRole;
   muted_until: string | null;
   archived: boolean;
+  is_pinned?: boolean;
   last_read_message_id: string | null;
   unread_count: number;
   wallpaper?: string;

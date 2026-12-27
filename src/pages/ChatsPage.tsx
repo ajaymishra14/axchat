@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ChevronDown,
   Clock,
   Info,
   MessageSquare,
   Monitor,
   Phone,
   Pin,
+  Search,
   UserPlus,
+  X,
   Video,
 } from 'lucide-react';
 import { Avatar } from '../components/ui/Avatar';
@@ -22,9 +25,11 @@ import { NewGroupModal } from '../components/chat/NewGroupModal';
 import { NewChatByUsernameModal } from '../components/chat/NewChatByUsernameModal';
 import { CallModal } from '../components/call/CallModal';
 import { ForwardModal } from '../components/chat/ForwardModal';
+import { StarredMessagesModal } from '../components/chat/StarredMessagesModal';
 import { ReportModal } from '../components/chat/ReportModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePresence } from '../hooks/usePresence';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { supabase } from '../lib/supabase';
 import { fetchProfilesByIds } from '../lib/profiles';
 import {
@@ -69,6 +74,15 @@ export function ChatsPage() {
   const [showInfo, setShowInfo] = useState(false);
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [showNewByUsername, setShowNewByUsername] = useState(false);
+  const [showStarred, setShowStarred] = useState(false);
+  const [showHeaderSearch, setShowHeaderSearch] = useState(false);
+  const [headerSearch, setHeaderSearch] = useState("");
+  const [msgLimit, setMsgLimit] = useState(60);
+  const [hasMoreMsgs, setHasMoreMsgs] = useState(false);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [unreadDividerCount, setUnreadDividerCount] = useState(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
   const [activeCall, setActiveCall] = useState<{ id: string; type: 'audio' | 'video'; peerName: string; isInitiator: boolean; initialScreenShare?: boolean } | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{ userId?: string; messageId?: string; label: string } | null>(null);
@@ -169,11 +183,11 @@ export function ChatsPage() {
       setErrorBanner(null);
 
       const { data: msgRows, error } = await supabase
-        .from('messages')
-        .select('*')
-        .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true })
-        .limit(120);
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", conversationId)
+        .order("created_at", { ascending: false })
+        .limit(msgLimit);
 
       if (error) {
         setErrorBanner(error.message);
@@ -182,7 +196,9 @@ export function ChatsPage() {
         return;
       }
 
-      const rawMsgs = (msgRows as MessageRecord[] | null) ?? [];
+      const descMsgs = (msgRows as MessageRecord[] | null) ?? [];
+      setHasMoreMsgs(descMsgs.length >= msgLimit);
+      const rawMsgs = [...descMsgs].reverse();
       const msgIds = rawMsgs.map((m) => m.id);
 
       if (msgIds.length === 0) {
@@ -277,7 +293,7 @@ export function ChatsPage() {
         );
       }
     },
-    [authUser],
+    [authUser, msgLimit],
   );
 
   useEffect(() => {
@@ -327,16 +343,54 @@ export function ChatsPage() {
   }, [authUser, deepLinkUsername, setSearchParams, startDirectByUserId]);
 
   useEffect(() => {
+    setMsgLimit(60);
+    setShowHeaderSearch(false);
+    setHeaderSearch("");
+  }, [activeId]);
+
+  useEffect(() => {
     if (!activeId) {
       setMessages([]);
       setReplyTo(null);
       setEditingMessage(null);
+      setUnreadDividerCount(0);
       return;
+    }
+    const cur = conversations.find((c) => c.conversation.id === activeId);
+    if (cur && cur.myMember.unread_count > 0) {
+      setUnreadDividerCount(cur.myMember.unread_count);
     }
     setReplyTo(null);
     setEditingMessage(null);
     void loadMessages(activeId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, loadMessages]);
+
+  // Auto-resync conversations & active chat on reconnect
+  useNetworkStatus(useCallback(() => {
+    void loadConversations();
+    if (activeId) void loadMessages(activeId);
+  }, [activeId, loadConversations, loadMessages]));
+
+  // Global debounced Realtime listener so ANY incoming chat updates sidebar live
+  useEffect(() => {
+    if (!supabase || !authUser) return;
+    const debouncedRefresh = () => {
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = window.setTimeout(() => {
+        void loadConversations();
+      }, 250);
+    };
+    const ch = supabase
+      .channel(`axchat:global-convs:${authUser.id}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, debouncedRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_members", filter: `user_id=eq.${authUser.id}` }, debouncedRefresh)
+      .subscribe();
+    return () => {
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      void supabase?.removeChannel(ch);
+    };
+  }, [authUser, loadConversations]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -552,19 +606,45 @@ export function ChatsPage() {
 
   const handleSendText = async (body: string, metadata?: Record<string, unknown>) => {
     if (!supabase || !authUser || !activeId) return;
-    const { error } = await supabase.from('messages').insert({
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimistic: MessageRecord = {
+      id: tempId,
       conversation_id: activeId,
       sender_id: authUser.id,
       reply_to_id: replyTo?.id ?? null,
-      message_type: 'text',
+      forwarded_from_id: null,
+      message_type: "text",
+      body,
+      metadata: metadata ?? {},
+      is_pinned: false,
+      is_starred: false,
+      edited_at: null,
+      deleted_at: null,
+      expires_at: null,
+      mentions: [],
+      created_at: new Date().toISOString(),
+      reactions: [],
+      receipts: [],
+      attachments: [],
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    const prevReply = replyTo;
+    setReplyTo(null);
+
+    const { error } = await supabase.from("messages").insert({
+      conversation_id: activeId,
+      sender_id: authUser.id,
+      reply_to_id: prevReply?.id ?? null,
+      message_type: "text",
       body,
       metadata: metadata ?? {},
     });
     if (error) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setReplyTo(prevReply);
       setErrorBanner(error.message);
       return;
     }
-    setReplyTo(null);
     await loadMessages(activeId);
     await loadConversations();
   };
@@ -791,6 +871,24 @@ export function ChatsPage() {
           onSelect={(id) => setSearchParams({ c: id })}
           onNewGroup={() => setShowNewGroup(true)}
           onFindUsers={() => setShowNewByUsername(true)}
+          onOpenStarred={() => setShowStarred(true)}
+          onTogglePinChat={async (cid) => {
+            await supabase?.rpc("toggle_chat_pin", { p_conversation_id: cid });
+            await loadConversations();
+          }}
+          onToggleMuteChat={async (cid, muted) => {
+            await supabase?.rpc("set_chat_mute", { p_conversation_id: cid, p_minutes: muted ? 0 : 1440 });
+            await loadConversations();
+          }}
+          onToggleArchiveChat={async (cid) => {
+            await supabase?.rpc("toggle_chat_archive", { p_conversation_id: cid });
+            await loadConversations();
+          }}
+          onToggleUnreadChat={async (cid, hasUnread) => {
+            if (hasUnread) await supabase?.rpc("mark_conversation_read", { p_conversation_id: cid });
+            else await supabase?.rpc("mark_conversation_unread", { p_conversation_id: cid });
+            await loadConversations();
+          }}
         />
       </div>
 
@@ -841,15 +939,19 @@ export function ChatsPage() {
                   </p>
                   <p className="truncate text-xs text-[var(--text-muted)]">
                     {typingList.length > 0 ? (
-                      <span className="text-[var(--brand)] font-medium">
-                        {typingList.join(', ')} typing...
+                      <span className="text-[var(--brand)] font-medium inline-flex items-center gap-1">
+                        {typingList.join(", ")} typing
+                        <span className="inline-flex gap-0.5"><span className="h-1 w-1 rounded-full bg-[var(--brand)] animate-bounce" /><span className="h-1 w-1 rounded-full bg-[var(--brand)] animate-bounce [animation-delay:120ms]" /><span className="h-1 w-1 rounded-full bg-[var(--brand)] animate-bounce [animation-delay:240ms]" /></span>
                       </span>
-                    ) : activeSummary.conversation.type === 'direct' ? (
+                    ) : activeSummary.conversation.type === "direct" ? (
                       activeSummary.otherProfile?.id && onlineIds.has(activeSummary.otherProfile.id)
-                        ? 'Online'
+                        ? "Online"
                         : `Last seen ${formatRelativeTime(activeSummary.otherProfile?.last_seen_at)}`
                     ) : (
-                      `${activeSummary.members.length} members`
+                      activeSummary.members
+                        .slice(0, 4)
+                        .map((m) => m.profile?.display_name ?? m.profile?.username ?? "Member")
+                        .join(", ") + (activeSummary.members.length > 4 ? ` +${activeSummary.members.length - 4}` : "")
                     )}
                   </p>
                 </div>
@@ -865,6 +967,14 @@ export function ChatsPage() {
                     {formatDisappearingLabel(activeSummary.conversation.disappearing_seconds)}
                   </span>
                 )}
+                <Button
+                  variant={showHeaderSearch ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => { setShowHeaderSearch((p) => !p); setHeaderSearch(""); }}
+                  aria-label="Search messages"
+                  title="Search in chat"
+                  icon={<Search className="h-4 w-4" />}
+                />
                 <Button
                   variant="ghost"
                   size="sm"
@@ -901,6 +1011,21 @@ export function ChatsPage() {
               </div>
             </header>
 
+            {showHeaderSearch && (
+              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2">
+                <Search className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+                <input
+                  autoFocus
+                  type="text"
+                  value={headerSearch}
+                  onChange={(e) => setHeaderSearch(e.target.value)}
+                  placeholder="Filter messages in this chat..."
+                  className="flex-1 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                />
+                <button type="button" onClick={() => { setShowHeaderSearch(false); setHeaderSearch(""); }} className="text-[var(--text-muted)] cursor-pointer"><X className="h-4 w-4" /></button>
+              </div>
+            )}
+
             {pinnedBannerMsg && (
               <button
                 type="button"
@@ -923,7 +1048,14 @@ export function ChatsPage() {
             )}
 
             {/* Message Thread */}
-            <div className={`flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 ${
+            <div className="relative flex-1 min-h-0 flex flex-col">
+            <div
+              ref={scrollContainerRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
+              }}
+              className={`flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 ${
       activeSummary.myMember.wallpaper === "teal" ? "bg-teal-950/10" :
       activeSummary.myMember.wallpaper === "slate" ? "bg-slate-900/15" :
       activeSummary.myMember.wallpaper === "sand" ? "bg-amber-100/30 dark:bg-amber-950/15" :
@@ -939,7 +1071,19 @@ export function ChatsPage() {
                   </p>
                 </div>
               ) : (
-                messages.filter((m) => !activeSummary.myMember.cleared_at || new Date(m.created_at) > new Date(activeSummary.myMember.cleared_at)).map((msg, idx, visibleArr) => {
+                <>
+                  {hasMoreMsgs && !headerSearch.trim() && (
+                    <div className="flex justify-center pb-2">
+                      <Button variant="secondary" size="sm" onClick={() => setMsgLimit((l) => l + 60)}>
+                        Load earlier messages
+                      </Button>
+                    </div>
+                  )}
+                  {messages
+                    .filter((m) => !activeSummary.myMember.cleared_at || new Date(m.created_at) > new Date(activeSummary.myMember.cleared_at))
+                    .filter((m) => !headerSearch.trim() || (m.body ?? "").toLowerCase().includes(headerSearch.trim().toLowerCase()))
+                    .map((msg, idx, visibleArr) => {
+                      const isFirstUnread = unreadDividerCount > 0 && idx === Math.max(0, visibleArr.length - unreadDividerCount);
                   const prev = visibleArr[idx - 1];
                   const curDate = formatDateDivider(msg.created_at);
                   const prevDate = prev ? formatDateDivider(prev.created_at) : null;
@@ -948,6 +1092,15 @@ export function ChatsPage() {
 
                   return (
                     <div key={msg.id} className="space-y-2">
+                      {isFirstUnread && (
+                        <div className="my-3 flex items-center gap-2">
+                          <div className="flex-1 h-px bg-[var(--brand)]/40" />
+                          <span className="rounded-full bg-[var(--brand-soft)] px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--brand-soft-text)]">
+                            {unreadDividerCount} new message{unreadDividerCount === 1 ? "" : "s"}
+                          </span>
+                          <div className="flex-1 h-px bg-[var(--brand)]/40" />
+                        </div>
+                      )}
                       {showDivider && (
                         <div className="my-3 flex justify-center">
                           <span className="rounded-full bg-[var(--bg-surface-muted)] px-3 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
@@ -982,9 +1135,20 @@ export function ChatsPage() {
                       />
                     </div>
                   );
-                })
+                })}</>
               )}
               <div ref={messagesEndRef} />
+            </div>
+            {showScrollDown && (
+              <button
+                type="button"
+                aria-label="Scroll to latest message"
+                onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })}
+                className="absolute bottom-4 right-4 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              >
+                <ChevronDown className="h-5 w-5" />
+              </button>
+            )}
             </div>
 
             {authUser && activeId && (
@@ -1043,6 +1207,16 @@ export function ChatsPage() {
             />
           </div>
         </div>
+      )}
+
+      {showStarred && (
+        <StarredMessagesModal
+          onClose={() => setShowStarred(false)}
+          onOpenChat={(cid, mid) => {
+            setSearchParams({ c: cid });
+            window.setTimeout(() => jumpToMessage(mid), 400);
+          }}
+        />
       )}
 
       {showNewByUsername && (

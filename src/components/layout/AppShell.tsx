@@ -13,6 +13,7 @@ import {
   Settings,
   User,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import { AXChatLogo } from '../brand/AXChatLogo';
 import { Avatar } from '../ui/Avatar';
@@ -22,6 +23,8 @@ import { CallModal } from '../call/CallModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { cn } from '../../lib/utils';
+import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import { playCallChime, playMessageSound } from '../../lib/sounds';
 
 const PRIMARY_NAV = [
   { to: '/chats', label: 'Chats', icon: MessageSquare },
@@ -50,6 +53,7 @@ export function AppShell() {
   const [showSearch, setShowSearch] = useState(false);
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
   const [acceptedCall, setAcceptedCall] = useState<IncomingCall | null>(null);
+  const isOnline = useNetworkStatus();
 
   const displayName = profile?.display_name ?? profile?.username ?? 'AXChat User';
   const username = profile?.username ?? authUser?.user_metadata?.username ?? 'account';
@@ -94,7 +98,9 @@ export function AppShell() {
             body?: string;
             data?: { call_id?: string; call_type?: 'audio' | 'video'; caller_name?: string };
           };
+          if (row.type === 'message') playMessageSound();
           if (row.type === 'call' && row.data?.call_id) {
+            playCallChime();
             setIncomingCall({
               callId: row.data.call_id,
               callType: row.data.call_type === 'video' ? 'video' : 'audio',
@@ -252,8 +258,16 @@ export function AppShell() {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 overflow-y-auto">
-        <Outlet />
+      <main className="flex-1 min-w-0 overflow-y-auto flex flex-col">
+        {!isOnline && (
+          <div className="flex items-center justify-center gap-2 bg-amber-600 text-white px-4 py-1.5 text-xs font-medium shrink-0">
+            <WifiOff className="h-3.5 w-3.5" />
+            You are offline. Reconnecting automatically when internet returns...
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <Outlet />
+        </div>
       </main>
 
       {/* Mobile Bottom Navigation */}

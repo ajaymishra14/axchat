@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { EmojiStickerPicker } from './EmojiStickerPicker';
+import { MediaPreviewModal } from './MediaPreviewModal';
 import { loadLocalDraft, saveLocalDraft } from '../../lib/messaging';
 import { supabase } from '../../lib/supabase';
 import { fetchProfilesByIds } from '../../lib/profiles';
@@ -60,6 +61,7 @@ export function MessageComposer({
   const [showContacts, setShowContacts] = useState(false);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [viewOnceNext, setViewOnceNext] = useState(false);
+  const [pendingFile, setPendingFile] = useState<{ file: File; kind: 'image' | 'video' | 'audio' | 'document' } | null>(null);
 
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState(['', '']);
@@ -153,15 +155,8 @@ export function MessageComposer({
     else if (file.type.startsWith('video/')) kind = 'video';
     else if (file.type.startsWith('audio/')) kind = 'audio';
 
-    const sendAsViewOnce = viewOnceNext && (kind === 'image' || kind === 'video');
-    setSending(true);
-    try {
-      await onSendAttachment(file, kind, undefined, sendAsViewOnce);
-      setViewOnceNext(false);
-    } finally {
-      setSending(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
+    setPendingFile({ file, kind });
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const startRecording = async () => {
@@ -376,6 +371,24 @@ export function MessageComposer({
       )}
 
       <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
+      {pendingFile && (
+        <MediaPreviewModal
+          file={pendingFile.file}
+          initialViewOnce={viewOnceNext}
+          onCancel={() => { setPendingFile(null); setViewOnceNext(false); }}
+          onSend={async (_caption, isVO) => {
+            const current = pendingFile;
+            setPendingFile(null);
+            setViewOnceNext(false);
+            setSending(true);
+            try {
+              await onSendAttachment(current.file, current.kind, undefined, isVO);
+            } finally {
+              setSending(false);
+            }
+          }}
+        />
+      )}
 
       {recording ? (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-2">

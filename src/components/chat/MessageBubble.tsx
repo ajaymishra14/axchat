@@ -3,6 +3,8 @@ import {
   Bookmark,
   Check,
   CheckCheck,
+  Clock,
+  MoreHorizontal,
   Copy,
   Download,
   EyeOff,
@@ -99,6 +101,8 @@ export function MessageBubble({
 }: MessageBubbleProps) {
   const navigate = useNavigate();
   const [showPicker, setShowPicker] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [viewOnceState, setViewOnceState] = useState<'idle' | 'opened' | 'expired'>('idle');
@@ -193,6 +197,7 @@ export function MessageBubble({
     <div id={`msg-${message.id}`} className={cn('group flex w-full flex-col', isOwn ? 'items-end' : 'items-start')}>
       <div className={cn('flex max-w-[85%] sm:max-w-[72%] items-end gap-1.5', isOwn && 'flex-row-reverse')}>
         <div
+          onDoubleClick={() => { if (!isDeleted && !message.id.startsWith('temp-')) onToggleReaction(message.id, '❤️'); }}
           className={cn(
             'relative rounded-2xl px-3.5 py-2 shadow-xs border text-sm leading-relaxed break-words',
             sticker && !isDeleted
@@ -308,7 +313,7 @@ export function MessageBubble({
                 const url = signedUrls[att.id];
                 if (!url) return <p key={att.id} className="text-xs opacity-75">Loading {att.file_name}...</p>;
                 if (att.mime_type.startsWith('image/')) {
-                  return <a key={att.id} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={att.file_name} className="max-h-64 rounded-xl object-cover" /></a>;
+                  return <button key={att.id} type="button" onClick={() => setLightbox({ url, name: att.file_name })} className="block cursor-zoom-in"><img src={url} alt={att.file_name} className="max-h-64 rounded-xl object-cover" /></button>;
                 }
                 if (att.mime_type.startsWith('video/')) {
                   return <video key={att.id} src={url} controls className="max-h-64 rounded-xl" />;
@@ -383,16 +388,26 @@ export function MessageBubble({
             {message.edited_at && !isDeleted && <span>edited</span>}
             <span>{formatMessageTime(message.created_at)}</span>
             {isOwn && !isDeleted && (
-              isRead ? <CheckCheck className="h-3.5 w-3.5 text-cyan-200" aria-label="Read" />
+              message.id.startsWith("temp-") ? <Clock className="h-3 w-3 opacity-80" aria-label="Sending" />
+                : isRead ? <CheckCheck className="h-3.5 w-3.5 text-cyan-200" aria-label="Read" />
                 : isDelivered ? <CheckCheck className="h-3.5 w-3.5 opacity-80" aria-label="Delivered" />
                 : <Check className="h-3.5 w-3.5 opacity-80" aria-label="Sent" />
             )}
           </div>
         </div>
 
-        {/* Hover Actions */}
-        {!isDeleted && (
-          <div className="relative opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 shadow-sm">
+        {/* Mobile-friendly action button + Desktop hover toolbar */}
+        {!isDeleted && !message.id.startsWith("temp-") && (
+          <div className="relative flex items-center">
+            <button
+              type="button"
+              onClick={() => { setShowMenu((p) => !p); setShowPicker(false); }}
+              aria-label="Message actions"
+              className="md:hidden rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+            <div className={cn("items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 shadow-sm", showMenu ? "flex absolute bottom-full mb-1 z-20 " + (isOwn ? "right-0" : "left-0") : "hidden md:flex md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity")}>
             <button type="button" onClick={() => setShowPicker((p) => !p)} title="React" className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"><SmilePlus className="h-3.5 w-3.5" /></button>
             <button type="button" onClick={() => onReply(message)} title="Reply" className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"><Reply className="h-3.5 w-3.5" /></button>
             <button type="button" onClick={() => void copyText(bodyText)} title="Copy" className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"><Copy className="h-3.5 w-3.5" /></button>
@@ -409,6 +424,7 @@ export function MessageBubble({
               <button type="button" onClick={() => onDelete(message)} title="Delete" className="rounded-lg p-1 text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
             )}
 
+            </div>
             {showPicker && (
               <div className={cn('absolute bottom-full mb-1.5 z-20 flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 shadow-md', isOwn ? 'right-0' : 'left-0')}>
                 {QUICK_REACTIONS.map((emoji) => (
@@ -428,6 +444,21 @@ export function MessageBubble({
               <span className="tabular-nums font-medium">{info.count}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {lightbox && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/92 p-4" onClick={() => setLightbox(null)}>
+          <div className="flex w-full max-w-4xl items-center justify-between pb-3 text-white" onClick={(e) => e.stopPropagation()}>
+            <span className="truncate text-sm font-medium pr-4">{lightbox.name}</span>
+            <div className="flex items-center gap-2">
+              <a href={lightbox.url} download={lightbox.name} className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs hover:bg-white/25">
+                <Download className="h-3.5 w-3.5" /> Download
+              </a>
+              <button type="button" onClick={() => setLightbox(null)} className="rounded-xl p-1.5 hover:bg-white/20 cursor-pointer"><X className="h-5 w-5" /></button>
+            </div>
+          </div>
+          <img src={lightbox.url} alt={lightbox.name} className="max-h-[82vh] max-w-full rounded-2xl object-contain" onClick={(e) => e.stopPropagation()} />
         </div>
       )}
 

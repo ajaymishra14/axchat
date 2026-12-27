@@ -33,6 +33,7 @@ import {
   usernameSchema,
 } from '../lib/validation';
 import { extractErrorMessage, formatRelativeTime } from '../lib/utils';
+import { isSoundsEnabled, setSoundsEnabled } from '../lib/sounds';
 import type {
   BlockedUserSummary,
   StorageSummary,
@@ -86,6 +87,7 @@ export function SettingsPage() {
   const [linkCode, setLinkCode] = useState<string | null>(null);
 
   // Notifications & Accessibility
+  const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundsEnabled());
   const [notifPerm, setNotifPerm] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
   );
@@ -491,6 +493,15 @@ export function SettingsPage() {
           <span className="rounded-full bg-[var(--bg-surface-muted)] px-2.5 py-0.5 text-xs capitalize text-[var(--text-secondary)]">{notifPerm}</span>
         </div>
         <p className="text-xs text-[var(--text-secondary)]">Enable browser notifications for incoming messages and calls when AXChat is in the background.</p>
+        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+          <span className="text-sm">In-app message & call sounds</span>
+          <input
+            type="checkbox"
+            checked={soundsOn}
+            onChange={(e) => { setSoundsOn(e.target.checked); setSoundsEnabled(e.target.checked); }}
+            className="h-4 w-4 accent-[var(--brand)]"
+          />
+        </label>
         <Button variant="secondary" size="sm" onClick={() => void handleRequestNotifications()} disabled={notifPerm === 'granted' || notifPerm === 'unsupported'}>
           {notifPerm === 'granted' ? 'Notifications Enabled' : 'Enable Browser Notifications'}
         </Button>
