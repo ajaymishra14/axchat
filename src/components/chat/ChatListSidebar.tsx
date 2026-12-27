@@ -1,0 +1,195 @@
+import { useState } from 'react';
+import { MessageSquarePlus, Search, Users } from 'lucide-react';
+import { Avatar } from '../ui/Avatar';
+import { Button } from '../ui/Button';
+import {
+  formatListTime,
+  getConversationAvatar,
+  getConversationDisplayName,
+} from '../../lib/messaging';
+import { cn } from '../../lib/utils';
+import type { ConversationSummary } from '../../types/database';
+
+type FilterTab = 'all' | 'direct' | 'group' | 'unread';
+
+interface ChatListSidebarProps {
+  conversations: ConversationSummary[];
+  activeId: string | null;
+  onlineIds: Set<string>;
+  loading: boolean;
+  onSelect: (conversationId: string) => void;
+  onNewGroup: () => void;
+  onFindUsers: () => void;
+}
+
+export function ChatListSidebar({
+  conversations,
+  activeId,
+  onlineIds,
+  loading,
+  onSelect,
+  onNewGroup,
+  onFindUsers,
+}: ChatListSidebarProps) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FilterTab>('all');
+
+  const q = search.trim().toLowerCase();
+  const filtered = conversations.filter((item) => {
+    if (filter === 'direct' && item.conversation.type !== 'direct') return false;
+    if (filter === 'group' && item.conversation.type === 'direct') return false;
+    if (filter === 'unread' && item.myMember.unread_count <= 0) return false;
+    if (!q) return true;
+    const name = getConversationDisplayName(item).toLowerCase();
+    const preview = (item.conversation.last_message_preview ?? '').toLowerCase();
+    const uname = (item.otherProfile?.username ?? '').toLowerCase();
+    return name.includes(q) || preview.includes(q) || uname.includes(q);
+  });
+
+  return (
+    <div className="flex h-full flex-col bg-[var(--bg-surface)]">
+      <div className="px-4 pt-4 pb-3 border-b border-[var(--border-subtle)] space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight">Chats</h1>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {conversations.length} conversation{conversations.length === 1 ? '' : 's'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onNewGroup}
+              title="New Group"
+              aria-label="Create new group"
+              icon={<Users className="h-3.5 w-3.5" />}
+            >
+              Group
+            </Button>
+            <Button
+              size="sm"
+              onClick={onFindUsers}
+              title="Start a chat"
+              aria-label="Start a new chat"
+              icon={<MessageSquarePlus className="h-3.5 w-3.5" />}
+            >
+              New
+            </Button>
+          </div>
+        </div>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search conversations..."
+            className="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]"
+          />
+        </div>
+
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'unread', label: 'Unread' },
+              { id: 'direct', label: 'Direct' },
+              { id: 'group', label: 'Groups' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={cn(
+                'rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0',
+                filter === tab.id
+                  ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="p-4 space-y-3">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex items-center gap-3 animate-pulse">
+                <div className="h-10 w-10 rounded-full bg-[var(--bg-surface-muted)]" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-28 rounded bg-[var(--bg-surface-muted)]" />
+                  <div className="h-2.5 w-44 rounded bg-[var(--bg-surface-muted)]" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="px-5 py-10 text-center space-y-2">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {conversations.length === 0 ? 'No conversations yet' : 'No matching chats'}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {conversations.length === 0
+                ? 'Start a direct chat from Contacts or create a new group.'
+                : 'Try a different search query or filter.'}
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {filtered.map((item) => {
+              const name = getConversationDisplayName(item);
+              const avatar = getConversationAvatar(item);
+              const isSelected = item.conversation.id === activeId;
+              const isOnline =
+                item.conversation.type === 'direct' &&
+                Boolean(item.otherProfile?.id && onlineIds.has(item.otherProfile.id));
+              const unread = item.myMember.unread_count;
+
+              return (
+                <button
+                  key={item.conversation.id}
+                  type="button"
+                  onClick={() => onSelect(item.conversation.id)}
+                  className={cn(
+                    'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors cursor-pointer',
+                    isSelected
+                      ? 'bg-[var(--brand-soft)]/60'
+                      : 'hover:bg-[var(--bg-surface-muted)]',
+                  )}
+                >
+                  <Avatar name={name} src={avatar} size="md" online={isOnline} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                        {name}
+                      </p>
+                      <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                        {formatListTime(item.conversation.last_message_at)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <p className="truncate text-xs text-[var(--text-secondary)]">
+                        {item.conversation.last_message_preview || 'No messages yet'}
+                      </p>
+                      {unread > 0 && (
+                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--brand)] px-1.5 text-[10px] font-bold text-white">
+                          {unread > 99 ? '99+' : unread}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

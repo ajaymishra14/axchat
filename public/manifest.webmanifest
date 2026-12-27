@@ -1,0 +1,19 @@
+{
+  "name": "AXChat",
+  "short_name": "AXChat",
+  "description": "Fast, private, real-time messaging and communication.",
+  "id": "com.axchat.app",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090E14",
+  "theme_color": "#0D9488",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/axchat-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
