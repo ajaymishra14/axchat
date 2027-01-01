@@ -30,6 +30,7 @@ import { ReportModal } from '../components/chat/ReportModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePresence } from '../hooks/usePresence';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { createSecureRandomToken } from '../lib/auth-helpers';
 import { supabase } from '../lib/supabase';
 import { fetchProfilesByIds } from '../lib/profiles';
 import { primeSignedUrls } from '../lib/signedUrlCache';
@@ -629,7 +630,7 @@ export function ChatsPage() {
 
   const handleSendText = async (body: string, metadata?: Record<string, unknown>) => {
     if (!supabase || !authUser || !activeId) return;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempId = `temp-${createSecureRandomToken()}`;
     const optimistic: MessageRecord = {
       id: tempId,
       conversation_id: activeId,

@@ -45,18 +45,30 @@ export function validatePasswordHints(hints: PasswordHints, password: string): s
   return null;
 }
 
+export function createSecureRandomToken(): string {
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Secure randomness is unavailable in this browser.');
+  }
+  return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export function getOrCreateDeviceSessionKey(): string {
+  let existing: string | null;
   try {
-    const existing = localStorage.getItem(SESSION_KEY_STORAGE);
-    if (existing) return existing;
-    const generated =
-      typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : `sess_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+    existing = localStorage.getItem(SESSION_KEY_STORAGE);
+  } catch {
+    return `ephemeral_${createSecureRandomToken()}`;
+  }
+  if (existing) return existing;
+
+  const generated = `sess_${createSecureRandomToken()}`;
+  try {
     localStorage.setItem(SESSION_KEY_STORAGE, generated);
     return generated;
   } catch {
-    return `ephemeral_${Date.now()}`;
+    return `ephemeral_${generated}`;
   }
 }
 

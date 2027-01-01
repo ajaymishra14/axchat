@@ -25,6 +25,7 @@ import { Input } from '../components/ui/Input';
 import { getAppLockHash, hashPin, setAppLockHash } from '../components/layout/AppLockGate';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemeMode } from '../contexts/ThemeContext';
+import { createSecureRandomToken } from '../lib/auth-helpers';
 import { supabase } from '../lib/supabase';
 import {
   passwordChangeSchema,
@@ -240,7 +241,7 @@ export function SettingsPage() {
   const handleGenerateLinkCode = async () => {
     if (!supabase || !authUser) return;
     setBusy('link');
-    const code = Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const code = createSecureRandomToken().toUpperCase();
     const { error } = await supabase.from('device_link_requests').insert({
       user_id: authUser.id,
       link_code: code,
