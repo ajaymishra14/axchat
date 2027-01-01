@@ -5,15 +5,27 @@ Apply migrations **in order** in a dedicated Supabase project (never reset an ex
 1. `supabase/migrations/0001_axchat_schema.sql`
 2. `supabase/migrations/0002_axchat_messaging_upgrade.sql`
 3. `supabase/migrations/0003_axchat_security_hardening.sql`
+4. `supabase/migrations/0004_axchat_username_communication.sql`
+5. `supabase/migrations/0005_axchat_whatsapp_parity.sql`
+6. `supabase/migrations/0006_axchat_remaining_features.sql`
+7. `supabase/migrations/0007_axchat_stability_and_whatsapp_polish.sql`
+8. `supabase/migrations/0008_axchat_traffic_and_scale.sql`
+9. `supabase/migrations/0009_axchat_rls_policy_hardening.sql`
+10. `supabase/migrations/0010_axchat_username_auth_and_password_hints.sql`
+
+Deploy the `supabase/functions/username-auth` Edge Function and configure its `AXCHAT_RATE_LIMIT_HMAC_KEY` and `AXCHAT_ALLOWED_ORIGINS` secrets before enabling the username-only app flow. The rate-limit HMAC key must be random and at least 32 characters; allowed origins must be exact production HTTPS origins. Supabase supplies its URL, anon key, and service-role key to the Edge Function runtime.
+Schedule a trusted database maintenance task to call `public.cleanup_auth_surface_rate_limits()` at least daily; migration `0010` does not create a scheduler.
 
 Configure **Authentication → Providers → Email**:
 - Keep **Email** enabled.
-- Disable **Confirm email** for instant username-based registration.
+- Do not collect email in the app UI. New accounts are created by the Edge Function with a server-generated synthetic Auth email and confirmed internally.
 - Under **Authentication → URL Configuration**, set:
   - Site URL: `https://[YOUR_DOMAIN]`
   - Redirect URLs: `https://[YOUR_DOMAIN]/*`
 
-Enable **Automated Backups** in Supabase Project Settings → Database → Backups.
+Enable **Automated Backups** in Supabase Project Settings → Database → Backups for this legacy hosted setup. This is not an AXChat key-recovery mechanism and does not make stored message content end-to-end encrypted.
+
+The username-only UI does not disable direct email/password authentication to legacy Supabase Auth identities. No existing Auth identities are changed by migration `0010`; OAuth-only accounts without a password require a separate, user-authorized migration plan. See `supabase/README.md` for these limitations and the trusted edge-IP/rate-limit requirements.
 
 ## 2. Frontend Hosting (Vercel)
 `vercel.json` is pre-configured with:

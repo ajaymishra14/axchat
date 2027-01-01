@@ -130,11 +130,11 @@ export function CommunitiesPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col">
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 space-y-3">
+      <div className="space-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-5 sm:px-6">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-bold tracking-tight">Communities</h1>
-            <p className="text-xs text-[var(--text-muted)]">Announcement spaces, events, calls & screen sharing</p>
+            <h1 className="text-[22px] font-semibold tracking-[-0.035em]">Communities</h1>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">Announcement spaces, events, calls & screen sharing</p>
           </div>
           <Button size="sm" onClick={() => setShowCreate(true)} icon={<Plus className="h-3.5 w-3.5" />}>
             New Community
@@ -169,7 +169,7 @@ export function CommunitiesPage() {
         ) : (
           <div className="grid sm:grid-cols-2 gap-4">
             {communities.map((c) => (
-              <div key={c.id} className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 flex flex-col justify-between gap-4">
+              <div key={c.id} className="flex flex-col justify-between gap-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--brand-soft)] text-[var(--brand-soft-text)]">

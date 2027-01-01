@@ -77,10 +77,10 @@ export function NotificationsPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col">
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4">
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-5 sm:px-6">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Notifications</h1>
-          <p className="text-xs text-[var(--text-muted)]">
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em]">Notifications</h1>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
           </p>
         </div>
@@ -101,7 +101,7 @@ export function NotificationsPage() {
             description="New messages, calls, and connection requests will appear here in real time."
           />
         ) : (
-          <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+          <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             {items.map((n) => (
               <div
                 key={n.id}

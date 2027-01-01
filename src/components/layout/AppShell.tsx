@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Bell,
   CircleDashed,
   Compass,
   Megaphone,
   MessageSquare,
+  MoreHorizontal,
   Phone,
   PhoneCall,
   PhoneOff,
@@ -30,14 +31,28 @@ const PRIMARY_NAV = [
   { to: '/chats', label: 'Chats', icon: MessageSquare },
   { to: '/contacts', label: 'Contacts', icon: Users },
   { to: '/communities', label: 'Communities', icon: Compass },
-  { to: '/calls', label: 'Calls', icon: Phone },
-  { to: '/status', label: 'Status', icon: CircleDashed },
   { to: '/channels', label: 'Channels', icon: Megaphone },
+  { to: '/calls', label: 'Calls', icon: Phone },
+  { to: '/status', label: 'Updates', icon: CircleDashed },
 ];
 
 const SECONDARY_NAV = [
-  { to: '/notifications', label: 'Alerts', icon: Bell },
+  { to: '/notifications', label: 'Notifications', icon: Bell },
+  { to: '/settings', label: 'Settings', icon: Settings },
+];
+
+const MOBILE_NAV = [
+  { to: '/chats', label: 'Chats', icon: MessageSquare },
+  { to: '/contacts', label: 'Contacts', icon: Users },
+  { to: '/communities', label: 'Community', icon: Compass },
+  { to: '/calls', label: 'Calls', icon: Phone },
   { to: '/profile', label: 'Profile', icon: User },
+];
+
+const MOBILE_MORE_NAV = [
+  { to: '/status', label: 'Updates', icon: CircleDashed },
+  { to: '/channels', label: 'Channels', icon: Megaphone },
+  { to: '/notifications', label: 'Notifications', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -53,7 +68,11 @@ export function AppShell() {
   const [showSearch, setShowSearch] = useState(false);
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
   const [acceptedCall, setAcceptedCall] = useState<IncomingCall | null>(null);
+  const [showMobileMore, setShowMobileMore] = useState(false);
   const isOnline = useNetworkStatus();
+  const location = useLocation();
+  const isConversationOpen =
+    location.pathname === '/chats' && Boolean(new URLSearchParams(location.search).get('c'));
 
   const displayName = profile?.display_name ?? profile?.username ?? 'AXChat User';
   const username = profile?.username ?? authUser?.user_metadata?.username ?? 'account';
@@ -69,6 +88,10 @@ export function AppShell() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
+
+  useEffect(() => {
+    setShowMobileMore(false);
+  }, [location.pathname, location.search]);
 
   // Live notifications counter + incoming call alert listener
   useEffect(() => {
@@ -136,63 +159,63 @@ export function AppShell() {
 
   return (
     <div className="flex h-full w-full flex-col md:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Desktop Left Navigation Rail */}
-      <aside className="hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="flex h-16 items-center justify-between px-5 border-b border-[var(--border-subtle)]">
-          <AXChatLogo size="sm" />
+      <aside className="hidden md:flex w-[76px] shrink-0 flex-col items-center border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] py-3">
+        <div className="mb-5 flex h-12 w-full items-center justify-center">
+          <AXChatLogo size="sm" showWordmark={false} />
+        </div>
+
+        <nav className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2" aria-label="Primary navigation">
           <button
             type="button"
             onClick={() => setShowSearch(true)}
             title="Search (Cmd/Ctrl+K)"
             aria-label="Universal search"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="mb-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-5 w-5" />
           </button>
-        </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Main navigation">
           {PRIMARY_NAV.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
+              title={label}
+              aria-label={label}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
+                  'group relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
                   isActive
                     ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]',
                 )
               }
             >
-              <Icon className="h-[18px] w-[18px] shrink-0" />
-              <span>{label}</span>
+              <Icon className="h-5 w-5" />
+              <span className="sr-only">{label}</span>
+              {to === '/chats' && <span className="sr-only">Open chats</span>}
             </NavLink>
           ))}
 
-          <div className="my-3 border-t border-[var(--border-subtle)]" />
+          <div className="my-2 h-px w-8 shrink-0 bg-[var(--border-subtle)]" />
 
           {SECONDARY_NAV.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
+              title={unreadAlerts > 0 && to === '/notifications' ? `${label}, ${unreadAlerts} unread` : label}
+              aria-label={unreadAlerts > 0 && to === '/notifications' ? `${label}, ${unreadAlerts} unread` : label}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
+                  'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] transition-colors duration-[var(--motion-fast)] hover:bg-[var(--bg-surface-muted)] focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
                   isActive
                     ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]',
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                 )
               }
             >
-              <span className="flex items-center gap-3">
-                <Icon className="h-[18px] w-[18px] shrink-0" />
-                <span>{label}</span>
-              </span>
+              <Icon className="h-5 w-5" />
               {to === '/notifications' && unreadAlerts > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--brand)] px-1.5 text-[10px] font-bold text-white">
-                  {unreadAlerts > 99 ? '99+' : unreadAlerts}
-                </span>
+                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--danger)] ring-2 ring-[var(--bg-surface)]" />
               )}
             </NavLink>
           ))}
@@ -200,95 +223,96 @@ export function AppShell() {
 
         <NavLink
           to="/profile"
-          className="flex items-center gap-3 border-t border-[var(--border-subtle)] p-4 hover:bg-[var(--bg-surface-muted)] transition-colors"
+          title={`${displayName} (@${username})`}
+          aria-label={`Profile: ${displayName}`}
+          className="mt-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-full ring-2 ring-transparent transition-colors hover:ring-[var(--brand)] focus-visible:ring-[var(--brand)]"
         >
           <Avatar name={displayName} src={profile?.avatar_url} size="sm" online={Boolean(profile?.is_online)} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{displayName}</p>
-            <p className="truncate text-xs text-[var(--text-muted)]">@{username}</p>
-          </div>
         </NavLink>
       </aside>
 
-      {/* Mobile Top Header */}
-      <header className="flex md:hidden items-center justify-between h-14 px-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-safe shrink-0">
+      <header className={cn('relative z-20 flex md:hidden items-center justify-between h-14 px-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-safe shrink-0', isConversationOpen && 'hidden')}>
         <AXChatLogo size="sm" />
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowSearch(true)}
             aria-label="Universal search"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
           >
             <Search className="h-5 w-5" />
           </button>
-          <NavLink
-            to="/notifications"
-            aria-label="Notifications"
-            className={({ isActive }) =>
-              cn(
-                'relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
-                isActive ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]',
-              )
-            }
+          <button
+            type="button"
+            onClick={() => setShowMobileMore((open) => !open)}
+            aria-label="More navigation"
+            aria-expanded={showMobileMore}
+            className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
           >
-            <Bell className="h-5 w-5" />
-            {unreadAlerts > 0 && (
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--brand)]" />
-            )}
-          </NavLink>
-          <NavLink
-            to="/settings"
-            aria-label="Settings"
-            className={({ isActive }) =>
-              cn(
-                'flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
-                isActive
-                  ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]',
-              )
-            }
-          >
-            <Settings className="h-5 w-5" />
-          </NavLink>
-          <NavLink to="/profile" aria-label="User Profile" className="ml-0.5">
-            <Avatar name={displayName} src={profile?.avatar_url} size="sm" />
-          </NavLink>
+            <MoreHorizontal className="h-5 w-5" />
+          </button>
+          {showMobileMore && (
+            <nav
+              className="absolute right-4 top-12 z-30 w-52 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-overlay)]"
+              aria-label="More navigation"
+            >
+              {MOBILE_MORE_NAV.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  onClick={() => setShowMobileMore(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm font-medium transition-colors',
+                      isActive
+                        ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]',
+                    )
+                  }
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                  {to === '/notifications' && unreadAlerts > 0 && (
+                    <span className="ml-auto text-xs tabular-nums text-[var(--brand)]">{unreadAlerts}</span>
+                  )}
+                </NavLink>
+              ))}
+            </nav>
+          )}
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 overflow-y-auto flex flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {!isOnline && (
-          <div className="flex items-center justify-center gap-2 bg-amber-600 text-white px-4 py-1.5 text-xs font-medium shrink-0">
+          <div className="flex shrink-0 items-center justify-center gap-2 border-b border-[var(--warning)]/20 bg-[var(--warning-soft)] px-4 py-1.5 text-xs font-medium text-[var(--text-primary)]">
             <WifiOff className="h-3.5 w-3.5" />
-            You are offline. Reconnecting automatically when internet returns...
+            Offline. Some features may be unavailable until you reconnect.
           </div>
         )}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation */}
       <nav
-        className="flex md:hidden items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 pt-1.5 pb-safe shrink-0"
+        className={cn('flex md:hidden shrink-0 items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1 pt-1.5 pb-safe', isConversationOpen && 'hidden')}
         aria-label="Mobile navigation"
       >
-        {PRIMARY_NAV.map(({ to, label, icon: Icon }) => (
+        {MOBILE_NAV.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
+            aria-label={label}
             className={({ isActive }) =>
               cn(
-                'flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors',
+                'flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-control)] py-1 text-[10px] font-medium transition-colors duration-[var(--motion-fast)]',
                 isActive
                   ? 'text-[var(--brand)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
               )
             }
           >
-            <Icon className="h-[19px] w-[19px]" />
+            <Icon className="h-[18px] w-[18px]" />
             <span className="truncate">{label}</span>
           </NavLink>
         ))}
@@ -299,7 +323,7 @@ export function AppShell() {
 
       {/* Incoming Call Toast */}
       {incomingCall && !acceptedCall && (
-        <div className="fixed top-4 right-4 z-50 w-80 rounded-2xl border border-[var(--brand)] bg-[var(--bg-surface)] p-4 shadow-2xl space-y-3">
+        <div className="fixed right-4 top-[calc(env(safe-area-inset-top)+1rem)] z-50 w-[min(20rem,calc(100vw-2rem))] space-y-3 rounded-[var(--radius-panel)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-overlay)]">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--brand-soft)] text-[var(--brand)] animate-pulse">
               <PhoneCall className="h-5 w-5" />

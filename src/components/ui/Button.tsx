@@ -22,7 +22,7 @@ export function Button({
 }: ButtonProps) {
   const variants = {
     primary:
-      'bg-[var(--brand)] text-white hover:bg-[var(--brand-hover)] shadow-sm disabled:opacity-60',
+      'bg-[var(--brand-fill)] text-white hover:bg-[var(--brand-fill-hover)] shadow-[var(--shadow-control)] disabled:opacity-60',
     secondary:
       'bg-[var(--bg-surface-muted)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60',
     ghost:
@@ -32,9 +32,9 @@ export function Button({
   };
 
   const sizes = {
-    sm: 'h-8 px-3 text-xs rounded-lg gap-1.5',
-    md: 'h-10 px-4 text-sm rounded-xl gap-2',
-    lg: 'h-11 px-5 text-sm rounded-xl gap-2 font-semibold',
+    sm: 'h-8 px-3 text-xs rounded-[var(--radius-control)] gap-1.5',
+    md: 'h-10 px-4 text-sm rounded-[var(--radius-control)] gap-2',
+    lg: 'h-11 px-5 text-sm rounded-[var(--radius-control)] gap-2 font-semibold',
   };
 
   return (
@@ -42,7 +42,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center font-medium transition-colors cursor-pointer disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
+        'inline-flex items-center justify-center font-medium transition-colors duration-[var(--motion-fast)] ease-[var(--ease-standard)] cursor-pointer disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
         variants[variant],
         sizes[size],
         className,

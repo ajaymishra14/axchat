@@ -1,51 +1,101 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #f4f7f8;
-  --bg-surface: #ffffff;
-  --bg-surface-muted: #eef3f4;
-  --bg-surface-hover: #e5ecef;
-  --border-subtle: #dbe4e8;
-  --border-strong: #c2d1d7;
-  --text-primary: #0f1c24;
-  --text-secondary: #4c626e;
-  --text-muted: #708792;
-  --brand: #0d9488;
-  --brand-hover: #0f766e;
-  --brand-soft: #ccfbf1;
-  --brand-soft-text: #115e59;
-  --accent: #06b6d4;
-  --danger: #e11d48;
-  --danger-soft: #ffe4e6;
-  --warning: #d97706;
-  --warning-soft: #fef3c7;
-  --success: #059669;
-  --success-soft: #d1fae5;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --radius-control: 0.7rem;
+  --radius-panel: 0.95rem;
+  --radius-dialog: 1.15rem;
+  --shadow-control: 0 1px 2px rgb(27 29 37 / 0.06);
+  --shadow-panel: 0 8px 24px rgb(27 29 37 / 0.07);
+  --shadow-overlay: 0 18px 48px rgb(27 29 37 / 0.16);
+  --motion-fast: 140ms;
+  --motion-standard: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --bg-canvas: #f5f4ef;
+  --bg-surface: #fffefa;
+  --bg-surface-muted: #eeede7;
+  --bg-surface-hover: #e8e7e0;
+  --border-subtle: #e0dfd8;
+  --border-strong: #c9c8c0;
+  --text-primary: #191a20;
+  --text-secondary: #555863;
+  --text-muted: #777b86;
+  --brand: #5e55e8;
+  --brand-hover: #4e45d2;
+  --brand-fill: #5e55e8;
+  --brand-fill-hover: #4e45d2;
+  --brand-soft: #efedff;
+  --brand-soft-text: #4038a8;
+  --accent: #168fb8;
+  --danger: #bd3f55;
+  --danger-soft: #fce8eb;
+  --warning: #865400;
+  --warning-soft: #fff1ca;
+  --success: #167653;
+  --success-soft: #e0f3e9;
+  --auth-hero: #17171f;
+  --auth-hero-text: #fbfaf8;
+  --auth-hero-muted: #c0bec8;
+  --auth-hero-line: rgb(255 255 255 / 14%);
   color-scheme: light;
 }
 
 .dark {
-  --bg-canvas: #080e13;
-  --bg-surface: #0f171f;
-  --bg-surface-muted: #16222d;
-  --bg-surface-hover: #1d2c3a;
-  --border-subtle: #20313f;
-  --border-strong: #2d4356;
-  --text-primary: #edf4f7;
-  --text-secondary: #9bb1be;
-  --text-muted: #6c8391;
-  --brand: #14b8a6;
-  --brand-hover: #0d9488;
-  --brand-soft: #0c3533;
-  --brand-soft-text: #5eead4;
-  --accent: #22d3ee;
-  --danger: #fb7185;
-  --danger-soft: #3d1522;
-  --warning: #fbbf24;
-  --warning-soft: #3a2a0b;
-  --success: #34d399;
-  --success-soft: #0c3226;
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.24);
+  --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.2);
+  --shadow-overlay: 0 18px 48px rgb(0 0 0 / 0.44);
+  --bg-canvas: #101115;
+  --bg-surface: #18191f;
+  --bg-surface-muted: #22232b;
+  --bg-surface-hover: #2c2e37;
+  --border-subtle: #2c2e37;
+  --border-strong: #41434e;
+  --text-primary: #f4f2ee;
+  --text-secondary: #b8b8c1;
+  --text-muted: #898b96;
+  --brand: #a29cff;
+  --brand-hover: #b8b3ff;
+  --brand-fill: #5e55e8;
+  --brand-fill-hover: #4e45d2;
+  --brand-soft: #2b2949;
+  --brand-soft-text: #d2ceff;
+  --accent: #75d2f0;
+  --danger: #ff8798;
+  --danger-soft: #3d2028;
+  --warning: #f3bf70;
+  --warning-soft: #3b2e1c;
+  --success: #76d7a8;
+  --success-soft: #1b352a;
+  --auth-hero: #111115;
+  --auth-hero-text: #f4f2ee;
+  --auth-hero-muted: #b8b8c1;
+  --auth-hero-line: rgb(255 255 255 / 14%);
   color-scheme: dark;
+}
+
+.auth-visual {
+  background-color: var(--auth-hero);
+}
+
+.auth-orbit {
+  border-color: var(--auth-hero-line);
+}
+
+.auth-screen-enter {
+  animation: auth-screen-enter 180ms var(--ease-standard) both;
+}
+
+@keyframes auth-screen-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @layer base {
@@ -53,11 +103,52 @@
   body,
   #root {
     height: 100%;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-sans);
+  }
+
+  html {
+    text-size-adjust: 100%;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-width: thin;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
   }
 
   * {
     border-color: var(--border-subtle);
+  }
+}
+
+::selection {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .auth-screen-enter {
+    animation: none !important;
   }
 }
 

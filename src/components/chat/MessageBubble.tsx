@@ -75,7 +75,7 @@ function renderInlineFormatted(text: string, isOwn: boolean): ReactNode[] {
       );
     }
     if (/^@[a-z0-9_]{3,24}$/i.test(part)) {
-      return <span key={idx} className={cn('font-semibold', isOwn ? 'text-teal-100' : 'text-[var(--brand)]')}>{part}</span>;
+      return <span key={idx} className={cn('font-semibold', isOwn ? 'text-white/80' : 'text-[var(--brand)]')}>{part}</span>;
     }
     return <span key={idx}>{part}</span>;
   });
@@ -211,11 +211,11 @@ export const MessageBubble = memo(function MessageBubble({
         <div
           onDoubleClick={() => { if (!isDeleted && !message.id.startsWith('temp-')) onToggleReaction(message.id, '❤️'); }}
           className={cn(
-            'relative rounded-2xl px-3.5 py-2 shadow-xs border text-sm leading-relaxed break-words',
+            'relative max-w-full break-words rounded-[var(--radius-panel)] border px-4 py-2.5 text-sm leading-relaxed',
             sticker && !isDeleted
               ? 'bg-transparent border-transparent shadow-none px-1 py-1'
               : isOwn
-                ? 'bg-[var(--brand)] text-white border-[var(--brand)] rounded-br-md'
+                ? 'bg-[var(--brand-fill)] text-white border-transparent rounded-br-md'
                 : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)] rounded-bl-md',
             isDeleted && 'opacity-70 italic',
           )}
@@ -225,7 +225,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
 
           {message.forwarded_from_id && !isDeleted && (
-            <p className={cn('mb-1 flex items-center gap-1 text-[10px] italic', isOwn ? 'text-teal-100' : 'text-[var(--text-muted)]')}>
+            <p className={cn('mb-1 flex items-center gap-1 text-[10px] italic', isOwn ? 'text-white/80' : 'text-[var(--text-muted)]')}>
               <Forward className="h-3 w-3" /> Forwarded
             </p>
           )}
@@ -236,7 +236,7 @@ export const MessageBubble = memo(function MessageBubble({
               onClick={() => onJumpToMessage?.(replyTarget.id)}
               className={cn(
                 'mb-1.5 block w-full rounded-lg border-l-2 px-2.5 py-1 text-left text-xs cursor-pointer',
-                isOwn ? 'border-white/70 bg-black/15 text-teal-50' : 'border-[var(--brand)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]',
+                isOwn ? 'border-white/70 bg-black/15 text-white/90' : 'border-[var(--brand)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)]',
               )}
             >
               <span className="line-clamp-2">{replyTarget.deleted_at ? 'Deleted message' : (replyTarget.body || 'Message')}</span>
@@ -265,7 +265,7 @@ export const MessageBubble = memo(function MessageBubble({
                 <button
                   type="button"
                   onClick={() => navigate(`/chats?u=${encodeURIComponent(contactCard.username)}`)}
-                  className={cn('flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold cursor-pointer', isOwn ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-[var(--brand)] text-white')}
+                  className={cn('flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold cursor-pointer', isOwn ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-[var(--brand-fill)] text-white')}
                 >
                   <MessageSquare className="h-3.5 w-3.5" /> Message @{contactCard.username}
                 </button>
@@ -301,7 +301,7 @@ export const MessageBubble = memo(function MessageBubble({
                       className={cn(
                         'relative w-full overflow-hidden rounded-lg border px-3 py-1.5 text-left text-xs transition-colors cursor-pointer',
                         isOwn
-                          ? voted ? 'border-white bg-black/25 text-white' : 'border-white/30 bg-black/10 text-teal-50 hover:bg-black/20'
+                          ? voted ? 'border-white bg-black/25 text-white' : 'border-white/30 bg-black/10 text-white/90 hover:bg-black/20'
                           : voted ? 'border-[var(--brand)] bg-[var(--brand-soft)]/50 text-[var(--text-primary)]' : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface-muted)]',
                       )}
                     >
@@ -314,7 +314,7 @@ export const MessageBubble = memo(function MessageBubble({
                   );
                 })}
               </div>
-              <p className={cn('text-[10px]', isOwn ? 'text-teal-100' : 'text-[var(--text-muted)]')}>
+              <p className={cn('text-[10px]', isOwn ? 'text-white/80' : 'text-[var(--text-muted)]')}>
                 {message.poll.votes.length} vote{message.poll.votes.length === 1 ? '' : 's'}
                 {message.poll.allow_multiple ? ' · Multiple choice' : ' · Single choice'}
               </p>
@@ -383,7 +383,7 @@ export const MessageBubble = memo(function MessageBubble({
                   href={firstUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={cn('mt-1 block rounded-xl border px-3 py-2 text-xs transition-colors', isOwn ? 'border-white/25 bg-black/15 text-teal-50 hover:bg-black/25' : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]')}
+                  className={cn('mt-1 block rounded-xl border px-3 py-2 text-xs transition-colors', isOwn ? 'border-white/25 bg-black/15 text-white/90 hover:bg-black/25' : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]')}
                 >
                   <p className="font-semibold truncate">
                     {(() => { try { return new URL(firstUrl).hostname; } catch { return 'External Link'; } })()}
@@ -394,14 +394,14 @@ export const MessageBubble = memo(function MessageBubble({
             </div>
           )}
 
-          <div className={cn('mt-1 flex items-center justify-end gap-1 text-[10px]', sticker && !isDeleted ? 'text-[var(--text-muted)]' : isOwn ? 'text-teal-100' : 'text-[var(--text-muted)]')}>
+          <div className={cn('mt-1 flex items-center justify-end gap-1 text-[10px]', sticker && !isDeleted ? 'text-[var(--text-muted)]' : isOwn ? 'text-white/80' : 'text-[var(--text-muted)]')}>
             {message.is_pinned && <Pin className="h-2.5 w-2.5" />}
             {isBookmarked && <Bookmark className="h-2.5 w-2.5 fill-current" />}
             {message.edited_at && !isDeleted && <span>edited</span>}
             <span>{formatMessageTime(message.created_at)}</span>
             {isOwn && !isDeleted && (
               message.id.startsWith("temp-") ? <Clock className="h-3 w-3 opacity-80" aria-label="Sending" />
-                : isRead ? <CheckCheck className="h-3.5 w-3.5 text-cyan-200" aria-label="Read" />
+                : isRead ? <CheckCheck className="h-3.5 w-3.5 text-[var(--accent)]" aria-label="Read" />
                 : isDelivered ? <CheckCheck className="h-3.5 w-3.5 opacity-80" aria-label="Delivered" />
                 : <Check className="h-3.5 w-3.5 opacity-80" aria-label="Sent" />
             )}
@@ -478,7 +478,7 @@ export const MessageBubble = memo(function MessageBubble({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4">
           <div className="relative max-w-2xl w-full text-center space-y-3">
             <div className="flex items-center justify-between text-white">
-              <span className="text-xs font-medium inline-flex items-center gap-1.5"><EyeOff className="h-4 w-4 text-teal-300" /> View-Once · Closes permanently after viewing</span>
+              <span className="text-xs font-medium inline-flex items-center gap-1.5"><EyeOff className="h-4 w-4 text-[var(--accent)]" /> View-Once · Closes permanently after viewing</span>
               <button type="button" onClick={() => setViewOnceModal(null)} className="rounded-lg p-1.5 hover:bg-white/20 cursor-pointer"><X className="h-5 w-5" /></button>
             </div>
             {viewOnceModal.mime.startsWith('video/') ? (

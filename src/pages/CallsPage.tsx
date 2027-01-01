@@ -124,10 +124,10 @@ export function CallsPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col">
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 space-y-3">
+      <div className="space-y-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-5 sm:px-6">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Calls & Screen Share</h1>
-          <p className="text-xs text-[var(--text-muted)]">Start voice calls, video calls, screen sharing, or join via call link.</p>
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em]">Calls & Screen Share</h1>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">Start voice calls, video calls, screen sharing, or join via call link.</p>
         </div>
 
         <form onSubmit={handleJoinSubmit} className="flex gap-2">
@@ -143,7 +143,7 @@ export function CallsPage() {
         {targets.length > 0 && (
           <section className="space-y-2">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Quick Start</h2>
-            <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               {targets.map((t) => (
                 <div key={t.userId} className="flex items-center justify-between gap-3 p-3.5">
                   <div className="flex items-center gap-3 min-w-0">
@@ -181,7 +181,7 @@ export function CallsPage() {
               description="Tap Voice, Video, or Screen Share on any contact, chat, or community to place a live WebRTC call."
             />
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               {calls.map((call) => {
                 const isOut = call.initiator_id === authUser?.id;
                 const isMissed = call.status === 'missed' || call.status === 'rejected';

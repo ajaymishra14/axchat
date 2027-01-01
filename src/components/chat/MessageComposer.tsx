@@ -78,6 +78,13 @@ export function MessageComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+  }, [text]);
+
+  useEffect(() => {
     if (editingMessage) {
       setText(editingMessage.body ?? '');
       textareaRef.current?.focus();
@@ -238,7 +245,7 @@ export function MessageComposer({
   const ss = String(recordSeconds % 60).padStart(2, '0');
 
   return (
-    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 sm:px-4">
+    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 pt-2.5 pb-safe sm:px-4 sm:pb-2.5">
       {(replyTo || editingMessage) && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border-l-2 border-[var(--brand)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs">
           <div className="min-w-0">
@@ -411,58 +418,65 @@ export function MessageComposer({
             <button
               type="button"
               title="Emoji & Stickers"
+              aria-label="Emoji and stickers"
               onClick={() => { setShowPicker((p) => !p); setShowPoll(false); setShowContacts(false); }}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)]"
             >
               <Smile className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Attach image, video, audio, or document"
+              aria-label="Attach a file"
               disabled={sending}
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)]"
             >
               <Paperclip className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Toggle View-Once for next photo/video"
+              aria-label="Toggle view-once for next media"
               onClick={() => setViewOnceNext((p) => !p)}
-              className={`hidden sm:flex h-9 w-9 items-center justify-center rounded-xl cursor-pointer ${viewOnceNext ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]'}`}
+              className={`hidden h-11 w-11 items-center justify-center rounded-[var(--radius-control)] transition-colors sm:flex ${viewOnceNext ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]'}`}
             >
               <EyeOff className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Share contact card"
+              aria-label="Share a contact card"
               onClick={() => { setShowContacts((p) => !p); setShowPicker(false); setShowPoll(false); }}
-              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              className="hidden h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] sm:flex"
             >
               <Contact className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Share current location"
+              aria-label="Share your current location"
               disabled={sending}
               onClick={() => void onSendLocation()}
-              className="hidden md:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              className="hidden h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] md:flex"
             >
               <MapPin className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Create poll"
+              aria-label="Create a poll"
               onClick={() => { setShowPoll((p) => !p); setShowPicker(false); setShowContacts(false); }}
-              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              className="hidden h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] sm:flex"
             >
               <BarChart3 className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               title="Insert code block"
+              aria-label="Insert code block"
               onClick={insertCodeFence}
-              className="hidden md:flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] cursor-pointer"
+              className="hidden h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-surface-muted)] md:flex"
             >
               <Code2 className="h-[18px] w-[18px]" />
             </button>
@@ -471,11 +485,12 @@ export function MessageComposer({
           <textarea
             ref={textareaRef}
             rows={1}
+            aria-label="Message"
             value={text}
             onChange={(e) => handleChange(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Message..."
-            className="max-h-32 min-h-[40px] flex-1 resize-none rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]"
+            className="min-w-0 max-h-32 min-h-[44px] flex-1 resize-none overflow-y-auto rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/30"
           />
 
           {text.trim() ? (

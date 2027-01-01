@@ -85,11 +85,12 @@ export function ChatListSidebar({
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-surface)]">
-      <div className="px-4 pt-4 pb-3 border-b border-[var(--border-subtle)] space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-bold tracking-tight">Chats</h1>
-            <p className="text-[11px] text-[var(--text-muted)]">
+      <div className="space-y-4 border-b border-[var(--border-subtle)] px-4 pb-4 pt-5 sm:px-5">
+        <div className="flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--brand)]">Workspace</p>
+            <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[var(--text-primary)]">Chats</h1>
+            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
               {conversations.length - archivedCount} active
               {archivedCount > 0 ? ` · ${archivedCount} archived` : ''}
             </p>
@@ -106,17 +107,18 @@ export function ChatListSidebar({
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search conversations..."
-            className="h-9 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]"
+            aria-label="Search conversations"
+            className="h-10 w-full rounded-[var(--radius-control)] border border-transparent bg-[var(--bg-surface-muted)] pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/30"
           />
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Conversation filters">
           {(
             [
               { id: 'all', label: 'All' },
@@ -130,8 +132,10 @@ export function ChatListSidebar({
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
+              role="tab"
+              aria-selected={filter === tab.id}
               className={cn(
-                'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0',
+                'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-medium transition-colors duration-[var(--motion-fast)]',
                 filter === tab.id ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-text)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]',
               )}
             >
@@ -144,13 +148,13 @@ export function ChatListSidebar({
 
       <div className="flex-1 overflow-y-auto" onClick={() => menuOpenId && setMenuOpenId(null)}>
         {loading ? (
-          <div className="p-4 space-y-3">
+          <div className="space-y-4 p-4">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="flex items-center gap-3 animate-pulse">
-                <div className="h-10 w-10 rounded-full bg-[var(--bg-surface-muted)]" />
+              <div key={i} className="flex animate-pulse items-center gap-3 py-2">
+                <div className="h-11 w-11 rounded-full bg-[var(--bg-surface-muted)]" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-3 w-28 rounded bg-[var(--bg-surface-muted)]" />
-                  <div className="h-2.5 w-44 rounded bg-[var(--bg-surface-muted)]" />
+                  <div className="h-3 w-28 rounded-full bg-[var(--bg-surface-muted)]" />
+                  <div className="h-2.5 w-44 max-w-full rounded-full bg-[var(--bg-surface-muted)]" />
                 </div>
               </div>
             ))}
@@ -165,7 +169,7 @@ export function ChatListSidebar({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-[var(--border-subtle)]">
+          <div className="py-1">
             {filtered.map((item) => {
               const cid = item.conversation.id;
               const name = getConversationDisplayName(item);
@@ -176,16 +180,23 @@ export function ChatListSidebar({
               const unread = item.myMember.unread_count;
 
               return (
-                <div key={cid} className={cn('relative group flex items-center gap-2 px-3 py-2.5 transition-colors', isSelected ? 'bg-[var(--brand-soft)]/60' : 'hover:bg-[var(--bg-surface-muted)]')}>
+                <div
+                  key={cid}
+                  className={cn(
+                    'group relative mx-2 my-1 flex items-center gap-2 rounded-[var(--radius-panel)] px-3 py-2.5 transition-[background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)]',
+                    isSelected ? 'bg-[var(--brand-soft)]' : 'hover:bg-[var(--bg-surface-muted)]',
+                  )}
+                >
                   <button
                     type="button"
                     onClick={() => onSelect(cid)}
-                    className="flex flex-1 min-w-0 items-center gap-3 text-left cursor-pointer"
+                    aria-current={isSelected ? 'page' : undefined}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
                   >
                     <Avatar name={name} src={avatar} size="md" online={isOnline} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{name}</p>
+                        <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">{name}</p>
                         <span className="shrink-0 text-[11px] text-[var(--text-muted)]">{formatListTime(item.conversation.last_message_at)}</span>
                       </div>
                       <div className="mt-0.5 flex items-center justify-between gap-2">
@@ -194,7 +205,7 @@ export function ChatListSidebar({
                           {item.myMember.is_pinned && <Pin className="h-3 w-3 text-[var(--text-muted)]" />}
                           {isMuted && <BellOff className="h-3 w-3 text-[var(--text-muted)]" />}
                           {unread > 0 && (
-                            <span className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white', isMuted ? 'bg-[var(--text-muted)]' : 'bg-[var(--brand)]')}>
+                            <span className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white', isMuted ? 'bg-[var(--text-muted)]' : 'bg-[var(--brand-fill)]')}>
                               {unread > 99 ? '99+' : unread}
                             </span>
                           )}
@@ -210,7 +221,7 @@ export function ChatListSidebar({
                       e.stopPropagation();
                       setMenuOpenId(menuOpenId === cid ? null : cid);
                     }}
-                    className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
                   >
                     <MoreVertical className="h-4 w-4" />
                   </button>
@@ -218,7 +229,7 @@ export function ChatListSidebar({
                   {menuOpenId === cid && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute right-3 top-11 z-30 w-44 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 shadow-xl text-xs"
+                      className="absolute right-2 top-10 z-30 w-48 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 text-xs shadow-[var(--shadow-overlay)]"
                     >
                       <button type="button" onClick={() => { setMenuOpenId(null); onTogglePinChat(cid); }} className="flex w-full items-center gap-2 px-3.5 py-2 hover:bg-[var(--bg-surface-muted)] cursor-pointer">
                         <Pin className="h-3.5 w-3.5" /> {item.myMember.is_pinned ? 'Unpin chat' : 'Pin chat'}

@@ -1,46 +1,37 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import {
-  AtSign,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  Mail,
-  Moon,
-  ShieldCheck,
-  Sun,
-  UserRound,
-  XCircle,
-} from 'lucide-react';
+import { ArrowLeft, AtSign, Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
 import { AXChatLogo } from '../components/brand/AXChatLogo';
+import { PasswordHintFields } from '../components/auth/PasswordHintFields';
+import { PasswordStrengthIndicator } from '../components/auth/PasswordStrengthIndicator';
 import { SetupBanner } from '../components/layout/SetupBanner';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { signInSchema, signUpSchema, USERNAME_REGEX } from '../lib/validation';
+import type { PasswordHints } from '../lib/auth-helpers';
+import { signInSchema, signUpSchema, USERNAME_REGEX, usernameSchema } from '../lib/validation';
 
-type AuthMode = 'signin' | 'signup' | 'recovery';
+type AuthMode = 'signin' | 'signup' | 'hints';
+
+const EMPTY_HINTS: PasswordHints = ['', '', ''];
 
 export function AuthPage() {
-  const { signIn, signUp, signInWithGoogle, sendPasswordReset, checkUsernameAvailable, isConfigured } = useAuth();
-  const { resolvedTheme, setTheme } = useTheme();
-
+  const { signIn, signUp, getPasswordHints, checkUsernameAvailable, isConfigured } = useAuth();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [username, setUsername] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const [hintUsername, setHintUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [identifier, setIdentifier] = useState('');
-  const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [useEmailForLogin, setUseEmailForLogin] = useState(false);
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetStatus, setResetStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordHints, setPasswordHints] = useState<PasswordHints>(EMPTY_HINTS);
   const [showPassword, setShowPassword] = useState(false);
-
-  const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'unavailable'>('idle');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [hintResult, setHintResult] = useState<string[] | null>(null);
+  const [hintError, setHintError] = useState<string | null>(null);
+  const [hintFieldError, setHintFieldError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -55,40 +46,52 @@ export function AuthPage() {
       return;
     }
 
+    let active = true;
     setAvailability('checking');
-    const timer = window.setTimeout(async () => {
-      const ok = await checkUsernameAvailable(clean);
-      setAvailability(ok ? 'available' : 'taken');
+    const timer = window.setTimeout(() => {
+      void checkUsernameAvailable(clean).then((available) => {
+        if (active) setAvailability(available ? 'available' : 'unavailable');
+      });
     }, 350);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [username, mode, isConfigured, checkUsernameAvailable]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setFieldErrors({});
     setFormError(null);
+    setHintError(null);
+    setHintFieldError(null);
+    setHintResult(null);
+    setPassword('');
+    setConfirmPassword('');
+    setPasswordHints(EMPTY_HINTS);
+    if (next === 'hints') setHintUsername(username);
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     setFieldErrors({});
     setFormError(null);
 
     if (!isConfigured) {
-      setFormError('Configure Supabase in .env.local first to create an account or sign in.');
+      setFormError('Configure the AXChat backend before creating an account or signing in.');
       return;
     }
 
     if (mode === 'signin') {
-      const parsed = signInSchema.safeParse({ identifier, password });
+      const parsed = signInSchema.safeParse({ username, password });
       if (!parsed.success) {
-        const errs: Record<string, string> = {};
+        const errors: Record<string, string> = {};
         parsed.error.issues.forEach((issue) => {
           const key = String(issue.path[0] ?? '');
-          if (key && !errs[key]) errs[key] = issue.message;
+          if (key && !errors[key]) errors[key] = issue.message;
         });
-        setFieldErrors(errs);
+        setFieldErrors(errors);
         return;
       }
 
@@ -99,356 +102,345 @@ export function AuthPage() {
       return;
     }
 
-    if (mode === 'signup') {
-      const parsed = signUpSchema.safeParse({
-        username,
-        displayName,
-        password,
-        recoveryEmail,
-      });
-      if (!parsed.success) {
-        const errs: Record<string, string> = {};
-        parsed.error.issues.forEach((issue) => {
-          const key = String(issue.path[0] ?? '');
-          if (key && !errs[key]) errs[key] = issue.message;
-        });
-        setFieldErrors(errs);
-        return;
-      }
+    if (mode !== 'signup') return;
 
-      setSubmitting(true);
-      if (useEmailForLogin && !parsed.data.recoveryEmail) {
-        setFieldErrors({ recoveryEmail: 'Enter an email address or uncheck the email login option.' });
-        return;
-      }
-      const { error } = await signUp({ ...parsed.data, useEmailForLogin });
-      setSubmitting(false);
-      if (error) setFormError(error);
+    const parsed = signUpSchema.safeParse({
+      username,
+      password,
+      confirmPassword,
+      passwordHints,
+    });
+    if (!parsed.success) {
+      const errors: Record<string, string> = {};
+      parsed.error.issues.forEach((issue) => {
+        const key = String(issue.path[0] ?? '');
+        if (key && !errors[key]) errors[key] = issue.message;
+      });
+      setFieldErrors(errors);
+      return;
     }
+
+    setSubmitting(true);
+    const result = await signUp({
+      username: parsed.data.username,
+      displayName: parsed.data.username,
+      password: parsed.data.password,
+      passwordHints: parsed.data.passwordHints,
+    });
+    setSubmitting(false);
+    if (result.error) setFormError(result.error);
   };
 
+  const handleHintLookup = async (event: FormEvent) => {
+    event.preventDefault();
+    setHintError(null);
+    setHintFieldError(null);
+    setHintResult(null);
+    const parsed = usernameSchema.safeParse(hintUsername);
+    if (!parsed.success) {
+      setHintFieldError(parsed.error.issues[0]?.message ?? 'Enter a valid username.');
+      return;
+    }
+    if (!isConfigured) {
+      setHintError('Configure the AXChat backend before requesting password hints.');
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await getPasswordHints(parsed.data);
+    setSubmitting(false);
+    if (result.error) setHintError(result.error);
+    else setHintResult(result.hints);
+  };
+
+  const cycleTheme = () => {
+    const modes = ['light', 'dark', 'system'] as const;
+    const next = modes[(modes.indexOf(theme) + 1) % modes.length];
+    setTheme(next);
+  };
+
+  const currentThemeLabel = theme === 'system' ? 'System' : theme === 'dark' ? 'Dark' : 'Light';
+
   return (
-    <div className="min-h-full w-full flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Left Brand Panel (desktop) */}
-      <div className="hidden lg:flex lg:w-[46%] xl:w-[48%] flex-col justify-between p-12 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] relative overflow-hidden">
-        <div
-          className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full opacity-20 blur-3xl"
-          style={{ background: 'radial-gradient(circle, #14b8a6 0%, transparent 70%)' }}
-        />
-        <AXChatLogo size="lg" />
-
-        <div className="max-w-md space-y-6 relative z-10">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[var(--brand-soft)] px-3 py-1 text-xs font-medium text-[var(--brand-soft-text)]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Username-first privacy · No phone required
+    <div className="min-h-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <div className="grid min-h-full lg:grid-cols-[minmax(0,1.05fr)_minmax(440px,0.95fr)]">
+        <aside className="auth-visual relative hidden min-h-full flex-col justify-between overflow-hidden p-10 text-[var(--auth-hero-text)] lg:flex xl:p-14">
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            <div className="auth-orbit absolute right-[8%] top-[14%] h-[26rem] w-[26rem] rounded-full border" />
+            <div className="auth-orbit absolute right-[15%] top-[21%] h-[18rem] w-[18rem] rounded-full border" />
+            <div className="absolute bottom-[24%] right-[26%] h-2 w-2 rounded-full bg-[var(--brand)]" />
+            <div className="absolute bottom-[18%] right-[12%] h-px w-32 rotate-[-32deg] bg-[var(--auth-hero-line)]" />
           </div>
-          <h1 className="text-4xl font-bold tracking-tight leading-tight">
-            Independent messaging built for speed and privacy.
-          </h1>
-          <p className="text-base text-[var(--text-secondary)] leading-relaxed">
-            Connect with friends, groups, and communities using only your unique AXChat username.
-            Built on PostgreSQL with strict Row Level Security and Android-ready architecture.
-          </p>
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            {[
-              { label: 'No phone number', desc: 'Register with @username only' },
-              { label: 'Optional email', desc: 'Add recovery whenever you want' },
-              { label: 'Session control', desc: 'Manage & revoke devices' },
-              { label: 'Privacy controls', desc: 'Granular visibility settings' },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5"
-              >
-                <p className="text-sm font-semibold text-[var(--text-primary)]">{item.label}</p>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">{item.desc}</p>
-              </div>
-            ))}
+          <AXChatLogo size="md" tone="inverse" />
+          <div className="relative z-10 max-w-xl space-y-6 py-16">
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--brand)]">A quieter way to connect</p>
+            <h1 className="max-w-lg text-5xl font-semibold leading-[1.08] tracking-[-0.055em] xl:text-6xl">
+              Conversations, on your terms.
+            </h1>
+            <p className="max-w-md text-base leading-7 text-[var(--auth-hero-muted)]">
+              A focused space for your people, groups, and communities. Sign in with your username and password.
+            </p>
           </div>
-        </div>
+          <div className="relative z-10 flex items-center gap-3 text-xs text-[var(--auth-hero-muted)]">
+            <span className="h-px w-8 bg-[var(--brand)]" />
+            <span>AX Chat · Keep your identity yours</span>
+          </div>
+        </aside>
 
-        <p className="text-xs text-[var(--text-muted)]">
-          AXChat · Package <code className="font-mono">com.axchat.app</code> · Phase 1 Foundation
-        </p>
-      </div>
-
-      {/* Right Auth Card */}
-      <div className="flex-1 flex flex-col items-center justify-center p-5 sm:p-8 lg:p-12">
-        <div className="w-full max-w-md space-y-6">
-          <div className="flex items-center justify-between">
+        <main className="flex min-h-full flex-col px-5 pb-8 pt-safe sm:px-8 lg:px-12">
+          <header className="flex min-h-16 items-center justify-between gap-4">
             <div className="lg:hidden">
-              <AXChatLogo size="md" />
+              <AXChatLogo size="sm" />
             </div>
             <div className="hidden lg:block" />
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Toggle theme"
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              aria-label={`Theme: ${currentThemeLabel}. Change theme.`}
+              onClick={cycleTheme}
               icon={resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             >
-              {resolvedTheme === 'dark' ? 'Light' : 'Dark'}
+              {currentThemeLabel}
             </Button>
-          </div>
+          </header>
 
-          <SetupBanner />
-
-          <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8 shadow-sm">
-            {mode !== 'recovery' ? (
-              <>
-                <div className="mb-6">
-                  <h2 className="text-2xl font-bold tracking-tight">
-                    {mode === 'signin' ? 'Welcome back' : 'Create your AXChat ID'}
-                  </h2>
-                  <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                    {mode === 'signin'
-                      ? 'Sign in with your username or email address and password.'
-                      : 'Choose a unique username. No phone number or Google login required.'}
-                  </p>
-                </div>
-
-                {/* Mode Switcher */}
-                <div className="grid grid-cols-2 rounded-xl bg-[var(--bg-surface-muted)] p-1 mb-6">
+          <div className="flex flex-1 items-center justify-center py-8">
+            <div className="w-full max-w-[460px] space-y-7">
+              <SetupBanner />
+              {mode === 'hints' ? (
+                <section key={mode} className="auth-screen-enter space-y-6" aria-labelledby="hint-title">
                   <button
                     type="button"
                     onClick={() => switchMode('signin')}
-                    className={`rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer ${
-                      mode === 'signin'
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
                   >
-                    Sign In
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to Login
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => switchMode('signup')}
-                    className={`rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer ${
-                      mode === 'signup'
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    Create Account
-                  </button>
-                </div>
-
-                <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                  {mode === 'signin' ? (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--brand)]">Password assistance</p>
+                    <h2 id="hint-title" className="text-3xl font-semibold tracking-[-0.045em]">Review your hints</h2>
+                    <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                      Hints can remind you, but they cannot prove who you are or change your password.
+                    </p>
+                  </div>
+                  <form onSubmit={handleHintLookup} className="space-y-4" noValidate>
                     <Input
-                      label="Username or Email"
-                      name="identifier"
+                      label="Username"
+                      name="hintUsername"
                       autoComplete="username"
-                      placeholder="e.g. alex_m or you@example.com"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value.trim())}
-                      leftIcon={<Mail className="h-4 w-4" />}
-                      error={fieldErrors.identifier}
+                      placeholder="Your AX Chat username"
+                      value={hintUsername}
+                      onChange={(event) => {
+                        setHintUsername(event.target.value.trim().replace(/^@/, '').toLowerCase());
+                        setHintResult(null);
+                        setHintError(null);
+                        setHintFieldError(null);
+                      }}
+                      leftIcon={<AtSign className="h-4 w-4" />}
+                      error={hintFieldError ?? undefined}
                     />
-                  ) : (
-                    <Input
-                    label="Username"
-                    name="username"
-                    autoComplete="username"
-                    placeholder="e.g. alex_m"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
-                    leftIcon={<AtSign className="h-4 w-4" />}
-                    error={fieldErrors.username}
-                    hint={
-                      mode === 'signup' && availability === 'idle'
-                        ? '3–24 chars: lowercase letters, numbers, underscores.'
-                        : mode === 'signup' && availability === 'checking'
-                          ? 'Checking availability...'
-                          : mode === 'signup' && availability === 'available'
-                            ? 'Username is available.'
-                            : mode === 'signup' && availability === 'taken'
-                              ? 'That username is already taken.'
-                              : undefined
-                    }
-                    rightSlot={
-                      mode === 'signup' && availability === 'available' ? (
-                        <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
-                      ) : mode === 'signup' && availability === 'taken' ? (
-                        <XCircle className="h-4 w-4 text-[var(--danger)]" />
-                      ) : undefined
-                    }
-                  />
+                    <Button type="submit" className="w-full" loading={submitting} disabled={!isConfigured}>
+                      Show Password Hints
+                    </Button>
+                  </form>
+                  {hintError && (
+                    <p role="alert" className="text-xs text-[var(--danger)]">{hintError}</p>
                   )}
-
-                  {mode === 'signup' && (
-                    <Input
-                      label="Display Name"
-                      name="displayName"
-                      autoComplete="name"
-                      placeholder="How others see you"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      leftIcon={<UserRound className="h-4 w-4" />}
-                      error={fieldErrors.displayName}
-                    />
+                  {hintResult !== null && (
+                    <div className="space-y-3" aria-live="polite">
+                      {hintResult.length > 0 ? (
+                        <ol className="space-y-2">
+                          {hintResult.map((hint, index) => (
+                            <li
+                              key={`${index}-${hint}`}
+                              className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed"
+                            >
+                              <span className="mr-2 text-xs font-semibold text-[var(--brand)]">0{index + 1}</span>
+                              {hint}
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+                          No password hints are configured for this username, or the username could not be found.
+                        </p>
+                      )}
+                    </div>
                   )}
-
-                  <Input
-                    label="Password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    placeholder={mode === 'signin' ? 'Enter your password' : 'Min 8 chars with letter & number'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    leftIcon={<Lock className="h-4 w-4" />}
-                    error={fieldErrors.password}
-                    rightSlot={
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  <div className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
+                    <p className="text-sm font-semibold">Still can’t remember your password?</p>
+                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                      AX Chat does not provide password recovery. If you cannot remember your password and have no valid trusted session, you may need to create a new account. Existing account data is not transferred to a new identity. Any data encrypted solely with lost device-held keys cannot be decrypted.
+                    </p>
+                    <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                      Anyone who knows your username may be able to request your hints. Never use them as secrets.
+                    </p>
+                    <div className="flex flex-wrap gap-4 pt-1 text-xs font-medium">
+                      <button type="button" onClick={() => switchMode('signin')} className="text-[var(--brand)] hover:underline">
+                        Back to Login
                       </button>
-                    }
-                  />
+                      <button type="button" onClick={() => switchMode('signup')} className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                        Return to Create Account
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <section key={mode} className="auth-screen-enter space-y-6" aria-labelledby="auth-title">
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--brand)]">
+                      {mode === 'signin' ? 'Your space is waiting' : 'Start with a username'}
+                    </p>
+                    <h2 id="auth-title" className="text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">
+                      {mode === 'signin' ? 'Welcome back.' : 'Create your account.'}
+                    </h2>
+                    <p className="max-w-sm text-sm leading-relaxed text-[var(--text-secondary)]">
+                      {mode === 'signin'
+                        ? 'Enter your username and password to continue.'
+                        : 'Choose a username and password. No email or phone number is required.'}
+                    </p>
+                  </div>
 
-                  {mode === 'signup' && (
+                  <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                     <Input
-                      label="Recovery Email (optional)"
-                      name="recoveryEmail"
-                      type="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      value={recoveryEmail}
-                      onChange={(e) => setRecoveryEmail(e.target.value)}
-                      leftIcon={<Mail className="h-4 w-4" />}
-                      error={fieldErrors.recoveryEmail}
-                      hint="Kept private. Never shown in search or to other users."
+                      label="Username"
+                      name="username"
+                      autoComplete="username"
+                      placeholder="e.g. alex_m"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value.trim().replace(/^@/, '').toLowerCase())}
+                      leftIcon={<AtSign className="h-4 w-4" />}
+                      error={fieldErrors.username}
+                      hint={
+                        mode === 'signup'
+                          ? availability === 'checking'
+                            ? 'Checking username availability…'
+                            : availability === 'available'
+                              ? 'Username is available.'
+                              : availability === 'unavailable'
+                                ? 'Username is taken or could not be verified.'
+                                : '3–24 characters: lowercase letters, numbers, and underscores.'
+                          : undefined
+                      }
                     />
-                    )}
-                  {mode === 'signup' && (
-                    <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={useEmailForLogin}
-                        onChange={(e) => setUseEmailForLogin(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 accent-[var(--brand)]"
+                    <div className="space-y-2">
+                      <Input
+                        label="Password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                        placeholder={mode === 'signin' ? 'Enter your password' : 'At least 8 characters'}
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        leftIcon={<Lock className="h-4 w-4" />}
+                        error={fieldErrors.password}
+                        rightSlot={
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((visible) => !visible)}
+                            className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        }
                       />
-                      <span>
-                        Also allow signing in and resetting password with this email address.
-                      </span>
-                    </label>
-                  )}
-
-                  {formError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
-                    >
-                      {formError}
+                      {mode === 'signup' && <PasswordStrengthIndicator password={password} />}
                     </div>
-                  )}
 
-                  <Button
-                    type="submit"
-                    size="lg"
-                    loading={submitting}
-                    disabled={!isConfigured || (mode === 'signup' && availability === 'taken')}
-                    className="w-full"
-                  >
-                    {mode === 'signin' ? 'Sign In to AXChat' : 'Create AXChat Account'}
-                  </Button>
+                    {mode === 'signup' && (
+                      <>
+                        <Input
+                          label="Confirm Password"
+                          name="confirmPassword"
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          placeholder="Re-enter your password"
+                          value={confirmPassword}
+                          onChange={(event) => setConfirmPassword(event.target.value)}
+                          error={fieldErrors.confirmPassword}
+                          rightSlot={
+                            <button
+                              type="button"
+                              onClick={() => setShowConfirmPassword((visible) => !visible)}
+                              className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
+                            >
+                              {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                          }
+                        />
+                        {confirmPassword && password !== confirmPassword && (
+                          <p className="-mt-3 text-xs text-[var(--danger)]" role="status">Passwords do not match.</p>
+                        )}
+                        <PasswordHintFields
+                          value={passwordHints}
+                          onChange={setPasswordHints}
+                          idPrefix="signup-password-hint"
+                        />
+                        {fieldErrors.passwordHints && (
+                          <p className="text-xs text-[var(--danger)]" role="alert">{fieldErrors.passwordHints}</p>
+                        )}
+                        <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+                          AX Chat cannot reset forgotten passwords. A new account will not inherit existing account data. AX Chat does not currently provide end-to-end encryption; message content and uploaded media are stored by the service.
+                        </div>
+                      </>
+                    )}
 
-                  <div className="relative my-2 flex items-center">
-                    <div className="flex-1 border-t border-[var(--border-subtle)]" />
-                    <span className="px-3 text-[11px] uppercase tracking-wider text-[var(--text-muted)]">or</span>
-                    <div className="flex-1 border-t border-[var(--border-subtle)]" />
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="lg"
-                    disabled={!isConfigured}
-                    className="w-full"
-                    onClick={async () => {
-                      setFormError(null);
-                      const { error } = await signInWithGoogle();
-                      if (error) setFormError(error);
-                    }}
-                  >
-                    Continue with Google (optional)
-                  </Button>
-
-                  {mode === 'signin' && (
-                    <div className="pt-1 text-center">
+                    {formError && (
+                      <div
+                        role="alert"
+                        className="rounded-[var(--radius-control)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
+                      >
+                        {formError}
+                      </div>
+                    )}
+                    <Button
+                      type="submit"
+                      size="lg"
+                      loading={submitting}
+                      disabled={!isConfigured || (mode === 'signup' && availability === 'unavailable')}
+                      className="w-full"
+                    >
+                      {mode === 'signin' ? 'Log In' : 'Create Account'}
+                    </Button>
+                    {mode === 'signin' && (
                       <button
                         type="button"
-                        onClick={() => switchMode('recovery')}
-                        className="text-xs font-medium text-[var(--brand)] hover:underline cursor-pointer"
+                        onClick={() => switchMode('hints')}
+                        className="block w-full pt-1 text-center text-xs font-medium text-[var(--brand)] hover:underline"
                       >
-                        Forgot password?
+                        Forgot Password?
                       </button>
-                    </div>
-                  )}
-                </form>
-              </>
-            ) : (
-              <div className="space-y-4">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-[var(--brand-soft-text)]">
-                  <KeyRound className="h-5 w-5" />
-                </div>
-                <h2 className="text-xl font-bold tracking-tight">Reset Password</h2>
-                <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                  If your account uses an email address for sign-in, enter it below to receive a
-                  password reset link from Supabase Auth.
-                </p>
-                <Input
-                  label="Account Email"
-                  type="email"
-                  placeholder="you@example.com"
-                  value={resetEmail}
-                  onChange={(e) => setResetEmail(e.target.value)}
-                  leftIcon={<Mail className="h-4 w-4" />}
-                />
-                {resetStatus && (
-                  <div
-                    className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-                      resetStatus.kind === 'ok'
-                        ? 'border-[var(--success)]/40 bg-[var(--success-soft)] text-[var(--success)]'
-                        : 'border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger)]'
-                    }`}
-                  >
-                    {resetStatus.text}
+                    )}
+                  </form>
+
+                  <div className="border-t border-[var(--border-subtle)] pt-5 text-center text-sm text-[var(--text-secondary)]">
+                    {mode === 'signin' ? (
+                      <>
+                        New to AX Chat?{' '}
+                        <button type="button" onClick={() => switchMode('signup')} className="font-semibold text-[var(--brand)] hover:underline">
+                          Create Account
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        Already have an account?{' '}
+                        <button type="button" onClick={() => switchMode('signin')} className="font-semibold text-[var(--brand)] hover:underline">
+                          Log In
+                        </button>
+                      </>
+                    )}
                   </div>
-                )}
-                <Button
-                  className="w-full"
-                  loading={submitting}
-                  onClick={async () => {
-                    setResetStatus(null);
-                    setSubmitting(true);
-                    const { error } = await sendPasswordReset(resetEmail);
-                    setSubmitting(false);
-                    setResetStatus(
-                      error
-                        ? { kind: 'err', text: error }
-                        : { kind: 'ok', text: 'If that email is registered, a reset link has been sent.' },
-                    );
-                  }}
-                >
-                  Send Reset Link
-                </Button>
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 text-xs text-[var(--text-secondary)] space-y-1">
-                  <p className="font-semibold text-[var(--text-primary)]">Username-only account?</p>
-                  <p>Open <strong>Settings → Account Security</strong> on any device where you are signed in to update your password.</p>
-                </div>
-                <Button variant="secondary" className="w-full" onClick={() => { setResetStatus(null); switchMode('signin'); }}>
-                  Back to Sign In
-                </Button>
-              </div>
-            )}
+                </section>
+              )}
+            </div>
           </div>
-        </div>
+          <footer className="mx-auto w-full max-w-[460px] text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
+            Password hints are optional and may be visible to anyone who knows your username. They never reset or reveal your password. AX Chat does not currently provide end-to-end encryption.
+          </footer>
+        </main>
       </div>
     </div>
   );

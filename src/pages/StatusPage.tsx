@@ -180,10 +180,10 @@ export function StatusPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col">
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-5 sm:px-6">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Status</h1>
-          <p className="text-xs text-[var(--text-muted)]">24-hour updates visible to your selected audience</p>
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em]">Status</h1>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">24-hour updates visible to your selected audience</p>
         </div>
         <div className="flex items-center gap-2">
           <Button

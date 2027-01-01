@@ -1,13 +1,48 @@
-const SYNTHETIC_DOMAIN = 'users.axchat.app';
 const SESSION_KEY_STORAGE = 'axchat.device.session_key';
 
-/**
- * Maps a unique AXChat username to a synthetic email used internally by
- * Supabase Auth so users never need a real email address or phone number.
- */
-export function usernameToAuthEmail(username: string): string {
-  const clean = username.trim().toLowerCase();
-  return `${clean}@${SYNTHETIC_DOMAIN}`;
+export type PasswordHints = [string, string, string];
+
+export interface PasswordStrength {
+  score: number;
+  label: 'Add a password' | 'Weak' | 'Fair' | 'Good' | 'Strong';
+  issues: string[];
+}
+
+export function evaluatePasswordStrength(password: string): PasswordStrength {
+  if (!password) return { score: 0, label: 'Add a password', issues: [] };
+
+  const hasLower = /[a-z]/.test(password);
+  const hasUpper = /[A-Z]/.test(password);
+  const hasNumber = /\d/.test(password);
+  const hasSymbol = /[^A-Za-z0-9]/.test(password);
+  const score = Math.min(
+    4,
+    Number(password.length >= 8) +
+      Number(password.length >= 12) +
+      Number(hasLower && hasUpper) +
+      Number(hasNumber || hasSymbol),
+  );
+  const issues: string[] = [];
+  if (password.length < 12) issues.push('Use at least 12 characters');
+  if (!hasLower || !hasUpper) issues.push('Mix upper- and lowercase letters');
+  if (!hasNumber && !hasSymbol) issues.push('Add a number or symbol');
+
+  const labels: PasswordStrength['label'][] = ['Add a password', 'Weak', 'Fair', 'Good', 'Strong'];
+  return { score, label: labels[score], issues };
+}
+
+export function normalizePasswordHints(hints: PasswordHints): PasswordHints {
+  return [hints[0].trim(), hints[1].trim(), hints[2].trim()];
+}
+
+export function validatePasswordHints(hints: PasswordHints, password: string): string | null {
+  for (const hint of hints) {
+    if (hint.length > 160) return 'Each password hint must be 160 characters or fewer.';
+    if (hint && password && hint.toLowerCase().includes(password.toLowerCase())) {
+      return 'Password hints must not contain your password.';
+    }
+  }
+  return null;
 }
 
 export function getOrCreateDeviceSessionKey(): string {

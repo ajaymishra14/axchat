@@ -285,7 +285,7 @@ export function CallModal({
           <span className="capitalize text-slate-300">{quality} signal</span>
         </div>
         <div className="text-center">
-          <p className="text-[11px] uppercase tracking-wider text-teal-300">
+          <p className="text-[11px] uppercase tracking-wider text-[var(--accent)]">
             AXChat {callType === 'video' ? 'Video' : 'Audio'} Call
           </p>
           <h2 className="text-lg sm:text-xl font-bold">{peerName}</h2>
@@ -307,7 +307,7 @@ export function CallModal({
         {callType === 'video' || screenSharing ? (
           <>
             <video ref={remoteVideoRef} autoPlay playsInline className="h-full max-h-[62vh] w-full rounded-3xl bg-slate-900 object-cover border border-white/10" />
-            <video ref={localVideoRef} autoPlay muted playsInline className="absolute bottom-4 right-4 h-32 w-24 sm:h-44 sm:w-36 rounded-2xl bg-slate-800 object-cover border-2 border-teal-400 shadow-lg" />
+            <video ref={localVideoRef} autoPlay muted playsInline className="absolute bottom-4 right-4 h-32 w-24 sm:h-44 sm:w-36 rounded-2xl bg-slate-800 object-cover border-2 border-[var(--brand)] shadow-lg" />
           </>
         ) : (
           <div className="flex flex-col items-center gap-4">
@@ -349,7 +349,7 @@ export function CallModal({
         <Button
           variant="secondary"
           onClick={() => void toggleScreenShare()}
-          className={`h-12 w-12 rounded-full p-0 border-white/15 text-white ${screenSharing ? 'bg-teal-600 hover:bg-teal-500' : 'bg-slate-800 hover:bg-slate-700'}`}
+          className={`h-12 w-12 rounded-full p-0 border-white/15 text-white ${screenSharing ? 'bg-[var(--brand-fill)] hover:bg-[var(--brand-fill-hover)]' : 'bg-slate-800 hover:bg-slate-700'}`}
           aria-label={screenSharing ? 'Stop screen share' : 'Share screen'}
           title={screenSharing ? 'Stop screen share' : 'Share screen'}
           icon={screenSharing ? <MonitorOff className="h-5 w-5" /> : <Monitor className="h-5 w-5" />}

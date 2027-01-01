@@ -127,7 +127,7 @@ export function NewGroupModal({ userId, onClose, onCreated }: NewGroupModalProps
                       <span
                         className={`flex h-5 w-5 items-center justify-center rounded-full border ${
                           isSel
-                            ? 'border-[var(--brand)] bg-[var(--brand)] text-white'
+                            ? 'border-[var(--brand-fill)] bg-[var(--brand-fill)] text-white'
                             : 'border-[var(--border-strong)]'
                         }`}
                       >

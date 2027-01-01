@@ -7,26 +7,33 @@ import {
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { z } from 'zod';
 import { APP_CONFIG } from '../lib/env';
 import { requireSupabase, supabase } from '../lib/supabase';
 import {
   getDeviceMetadata,
   getOrCreateDeviceSessionKey,
-  usernameToAuthEmail,
+  normalizePasswordHints,
+  type PasswordHints,
 } from '../lib/auth-helpers';
 import { extractErrorMessage } from '../lib/utils';
 import type { Profile, UserAccount } from '../types/database';
+
+const usernameAuthResponseSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1),
+  hints_saved: z.boolean().optional(),
+});
 
 interface SignUpParams {
   username: string;
   displayName: string;
   password: string;
-  recoveryEmail?: string;
-  useEmailForLogin?: boolean;
+  passwordHints: PasswordHints;
 }
 
 interface SignInParams {
-  identifier: string;
+  username: string;
   password: string;
 }
 
@@ -41,12 +48,12 @@ interface AuthContextValue {
   checkUsernameAvailable: (username: string) => Promise<boolean>;
   signUp: (params: SignUpParams) => Promise<{ error: string | null }>;
   signIn: (params: SignInParams) => Promise<{ error: string | null }>;
-  signInWithGoogle: () => Promise<{ error: string | null }>;
-  sendPasswordReset: (email: string) => Promise<{ error: string | null }>;
+  getPasswordHints: (username: string) => Promise<{ hints: string[]; error: string | null }>;
+  getMyPasswordHints: () => Promise<{ hints: PasswordHints; error: string | null }>;
+  savePasswordHints: (hints: PasswordHints) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateProfile: (patch: Partial<Profile>) => Promise<{ error: string | null }>;
-  updateRecoveryEmail: (email: string | null) => Promise<{ error: string | null }>;
   changeUsername: (newUsername: string) => Promise<{ error: string | null }>;
   changePassword: (newPassword: string) => Promise<{ error: string | null }>;
   deleteAccount: () => Promise<{ error: string | null }>;
@@ -129,57 +136,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadUserRecords]);
 
   const checkUsernameAvailable = useCallback(async (username: string): Promise<boolean> => {
-    if (!supabase) return false;
-    const { data, error } = await supabase.rpc('is_username_available', {
-      p_username: username.trim().toLowerCase(),
-    });
-    if (error) return false;
-    return Boolean(data);
+    try {
+      const client = requireSupabase();
+      const { data, error } = await client.functions.invoke('username-auth', {
+        body: {
+          action: 'availability',
+          username: username.trim().replace(/^@/, '').toLowerCase(),
+        },
+      });
+      if (error) return false;
+      const parsed = z.object({ available: z.boolean() }).safeParse(data);
+      return parsed.success && parsed.data.available;
+    } catch {
+      return false;
+    }
   }, []);
 
   const signUp = useCallback(
-    async ({ username, displayName, password, recoveryEmail, useEmailForLogin }: SignUpParams) => {
+    async ({ username, displayName, password, passwordHints }: SignUpParams) => {
       try {
         const client = requireSupabase();
         const cleanUsername = username.trim().toLowerCase();
-
         const available = await checkUsernameAvailable(cleanUsername);
         if (!available) {
           return { error: `Username @${cleanUsername} is already taken or unavailable.` };
         }
 
-        const cleanEmail = recoveryEmail?.trim().toLowerCase() ?? "";
-        const authEmail =
-          useEmailForLogin && cleanEmail ? cleanEmail : usernameToAuthEmail(cleanUsername);
-
-        const { data, error } = await client.auth.signUp({
-          email: authEmail,
-          password,
-          options: {
-            data: {
-              username: cleanUsername,
-              display_name: displayName.trim(),
-              recovery_email: recoveryEmail?.trim().toLowerCase() ?? '',
-            },
+        const { data, error } = await client.functions.invoke('username-auth', {
+          body: {
+            action: 'signup',
+            username: cleanUsername,
+            displayName: displayName.trim() || cleanUsername,
+            password,
+            hints: normalizePasswordHints(passwordHints),
           },
         });
+        if (error) return { error: extractErrorMessage(error, 'Account creation is unavailable right now.') };
 
-        if (error) {
-          if (/already registered/i.test(error.message)) {
-            return { error: `Username @${cleanUsername} is already registered.` };
-          }
-          return { error: error.message };
+        const parsed = usernameAuthResponseSchema.safeParse(data);
+        if (!parsed.success) return { error: 'Account creation returned an invalid authentication response.' };
+        if (parsed.data.hints_saved === false) {
+          return { error: 'Account created, but your optional hints were not saved. Sign in and add them later in Settings.' };
+        }
+        const { data: authData, error: sessionError } = await client.auth.setSession({
+          access_token: parsed.data.access_token,
+          refresh_token: parsed.data.refresh_token,
+        });
+        if (sessionError || !authData.session) {
+          return { error: 'Account created, but automatic sign-in did not complete. Sign in with your username and password.' };
         }
 
-        if (!data.session) {
-          return {
-            error:
-              'Account created, but email confirmation is enabled in Supabase. Disable "Confirm email" in Authentication → Providers → Email for instant username sign-in.',
-          };
-        }
-
-        setSession(data.session);
-        await loadUserRecords(data.session.user.id);
+        setSession(authData.session);
+        await loadUserRecords(authData.session.user.id);
         return { error: null };
       } catch (err) {
         return { error: extractErrorMessage(err, 'Unable to create account.') };
@@ -189,29 +197,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signIn = useCallback(
-    async ({ identifier, password }: SignInParams) => {
+    async ({ username, password }: SignInParams) => {
       try {
         const client = requireSupabase();
-        const trimmed = identifier.trim().toLowerCase();
-        const isEmail = trimmed.includes("@") && !trimmed.startsWith("@");
-        const email = isEmail ? trimmed : usernameToAuthEmail(trimmed.replace(/^@/, ""));
-
-        const { data, error } = await client.auth.signInWithPassword({
-          email,
-          password,
+        const { data, error } = await client.functions.invoke('username-auth', {
+          body: {
+            action: 'signin',
+            username: username.trim().replace(/^@/, '').toLowerCase(),
+            password,
+          },
         });
+        if (error) return { error: extractErrorMessage(error, 'Sign-in is unavailable right now.') };
 
-        if (error) {
-          if (/invalid login credentials/i.test(error.message)) {
-            return { error: 'Incorrect username/email or password.' };
-          }
-          return { error: error.message };
-        }
+        const parsed = usernameAuthResponseSchema.safeParse(data);
+        if (!parsed.success) return { error: 'Invalid username or password.' };
+        const { data: authData, error: sessionError } = await client.auth.setSession({
+          access_token: parsed.data.access_token,
+          refresh_token: parsed.data.refresh_token,
+        });
+        if (sessionError || !authData.session) return { error: 'Unable to establish a secure session.' };
 
-        setSession(data.session);
-        if (data.session?.user) {
-          await loadUserRecords(data.session.user.id);
-        }
+        setSession(authData.session);
+        await loadUserRecords(authData.session.user.id);
         return { error: null };
       } catch (err) {
         return { error: extractErrorMessage(err, 'Unable to sign in.') };
@@ -220,38 +227,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadUserRecords],
   );
 
-  const signInWithGoogle = useCallback(async () => {
+  const getPasswordHints = useCallback(async (username: string) => {
     try {
       const client = requireSupabase();
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/chats`,
+      const { data, error } = await client.functions.invoke('username-auth', {
+        body: {
+          action: 'hints',
+          username: username.trim().replace(/^@/, '').toLowerCase(),
         },
       });
-      if (error) return { error: error.message };
-      return { error: null };
+      if (error) return { hints: [], error: extractErrorMessage(error, 'Password hints are unavailable right now.') };
+      const parsed = z.object({ hints: z.array(z.string().max(160)).max(3) }).safeParse(data);
+      if (!parsed.success) return { hints: [], error: 'Password hints returned an invalid response.' };
+      return { hints: parsed.data.hints, error: null };
     } catch (err) {
-      return { error: extractErrorMessage(err, "Google sign-in failed.") };
+      return { hints: [], error: extractErrorMessage(err, 'Password hints are unavailable right now.') };
     }
   }, []);
 
-  const sendPasswordReset = useCallback(async (email: string) => {
+  const getMyPasswordHints = useCallback(async () => {
+    if (!session?.user) return { hints: ['', '', ''] as PasswordHints, error: 'Sign in to manage your password hints.' };
     try {
       const client = requireSupabase();
-      const clean = email.trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-        return { error: "Enter a valid email address." };
-      }
-      const { error } = await client.auth.resetPasswordForEmail(clean, {
-        redirectTo: `${window.location.origin}/settings`,
-      });
-      if (error) return { error: error.message };
-      return { error: null };
+      const { data, error } = await client
+        .from('user_password_hints')
+        .select('hint_1, hint_2, hint_3')
+        .eq('user_id', session.user.id)
+        .maybeSingle();
+      if (error) return { hints: ['', '', ''] as PasswordHints, error: error.message };
+      const hints: PasswordHints = [data?.hint_1 ?? '', data?.hint_2 ?? '', data?.hint_3 ?? ''];
+      return {
+        hints,
+        error: null,
+      };
     } catch (err) {
-      return { error: extractErrorMessage(err, "Could not send password reset email.") };
+      return {
+        hints: ['', '', ''] as PasswordHints,
+        error: extractErrorMessage(err, 'Could not load password hints.'),
+      };
     }
-  }, []);
+  }, [session?.user]);
+
+  const savePasswordHints = useCallback(
+    async (rawHints: PasswordHints) => {
+      if (!session?.user) return { error: 'Sign in to manage your password hints.' };
+      try {
+        const client = requireSupabase();
+        const hints = normalizePasswordHints(rawHints).map((hint) => hint || null);
+        const nonEmpty = hints.some(Boolean);
+        const result = nonEmpty
+          ? await client.from('user_password_hints').upsert(
+              {
+                user_id: session.user.id,
+                hint_1: hints[0],
+                hint_2: hints[1],
+                hint_3: hints[2],
+              },
+              { onConflict: 'user_id' },
+            )
+          : await client.from('user_password_hints').delete().eq('user_id', session.user.id);
+        if (result.error) return { error: result.error.message };
+        return { error: null };
+      } catch (err) {
+        return { error: extractErrorMessage(err, 'Could not save password hints.') };
+      }
+    },
+    [session?.user],
+  );
 
   const signOut = useCallback(async () => {
     if (!supabase) return;
@@ -283,29 +325,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: null };
       } catch (err) {
         return { error: extractErrorMessage(err, 'Failed to update profile.') };
-      }
-    },
-    [session?.user],
-  );
-
-  const updateRecoveryEmail = useCallback(
-    async (email: string | null) => {
-      if (!session?.user) return { error: 'Not signed in.' };
-      try {
-        const client = requireSupabase();
-        const clean = email?.trim().toLowerCase() || null;
-        const { data, error } = await client
-          .from('users')
-          .update({ recovery_email: clean })
-          .eq('id', session.user.id)
-          .select('*')
-          .single();
-
-        if (error) return { error: error.message };
-        setAccount(data as UserAccount);
-        return { error: null };
-      } catch (err) {
-        return { error: extractErrorMessage(err, 'Failed to update recovery email.') };
       }
     },
     [session?.user],
@@ -369,12 +388,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         checkUsernameAvailable,
         signUp,
         signIn,
-        signInWithGoogle,
-        sendPasswordReset,
+        getPasswordHints,
+        getMyPasswordHints,
+        savePasswordHints,
         signOut,
         refreshProfile,
         updateProfile,
-        updateRecoveryEmail,
         changeUsername,
         changePassword,
         deleteAccount,

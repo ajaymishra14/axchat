@@ -273,9 +273,9 @@ export function ContactsPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col">
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4">
-        <h1 className="text-lg font-bold tracking-tight">Contacts & Discovery</h1>
-        <p className="text-xs text-[var(--text-muted)]">
+      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-5 sm:px-6">
+        <h1 className="text-[22px] font-semibold tracking-[-0.035em]">Contacts & Discovery</h1>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
           Find people by @username, save custom names, chat, voice call, video call, or share your screen.
         </p>
 
@@ -290,7 +290,7 @@ export function ContactsPage() {
               type="button"
               onClick={() => setTab(item.id)}
               className={`rounded-xl px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                tab === item.id ? 'bg-[var(--brand)] text-white' : 'bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                tab === item.id ? 'bg-[var(--brand-fill)] text-white' : 'bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {item.label}

@@ -42,8 +42,8 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl p-5 sm:p-8 space-y-6">
-      <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8 text-center">
+    <div className="mx-auto max-w-2xl space-y-6 p-5 sm:p-8">
+      <div className="rounded-[var(--radius-dialog)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center sm:p-8">
         <div className="flex justify-center">
           <Avatar name={displayName} src={profile?.avatar_url} size="xl" />
         </div>
@@ -71,7 +71,7 @@ export function ProfilePage() {
         </div>
       </div>
 
-      <div className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] divide-y divide-[var(--border-subtle)]">
+      <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-dialog)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="flex items-center justify-between gap-4 p-4 sm:px-6">
           <div className="min-w-0">
             <p className="text-xs font-medium text-[var(--text-muted)] inline-flex items-center gap-1">

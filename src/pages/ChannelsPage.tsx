@@ -167,10 +167,10 @@ export function ChannelsPage() {
 
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col">
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-5 sm:px-6">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Channels</h1>
-          <p className="text-xs text-[var(--text-muted)]">Public broadcast channels & announcements</p>
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em]">Channels</h1>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">Public broadcast channels & announcements</p>
         </div>
         <Button size="sm" onClick={() => setShowCreate(true)} icon={<Plus className="h-3.5 w-3.5" />}>
           Create

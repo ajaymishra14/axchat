@@ -5,7 +5,6 @@ import {
   Database,
   Download,
   HelpCircle,
-  KeyRound,
   Laptop,
   Lock,
   LogOut,
@@ -19,6 +18,7 @@ import {
   Trash2,
   Type,
 } from 'lucide-react';
+import { PasswordHintManagement } from '../components/auth/PasswordHintManagement';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -27,7 +27,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemeMode } from '../contexts/ThemeContext';
 import { supabase } from '../lib/supabase';
 import {
-  optionalEmailSchema,
   passwordChangeSchema,
   profileUpdateSchema,
   usernameSchema,
@@ -42,20 +41,12 @@ import type {
   VisibilityOption,
 } from '../types/database';
 
-interface MfaFactorRow {
-  id: string;
-  friendly_name?: string;
-  status: string;
-}
-
 export function SettingsPage() {
   const {
     profile,
-    account,
     authUser,
     sessionKey,
     updateProfile,
-    updateRecoveryEmail,
     changeUsername,
     changePassword,
     signOut,
@@ -67,18 +58,12 @@ export function SettingsPage() {
   const [newUsername, setNewUsername] = useState(profile?.username ?? '');
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
-  const [recoveryEmail, setRecoveryEmail] = useState(account?.recovery_email ?? '');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [sessions, setSessions] = useState<UserSessionRecord[]>([]);
   const [blockedUsers, setBlockedUsers] = useState<BlockedUserSummary[]>([]);
   const [storage, setStorage] = useState<StorageSummary | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState('');
-
-  // MFA (Real Supabase TOTP)
-  const [mfaFactors, setMfaFactors] = useState<MfaFactorRow[]>([]);
-  const [enrollData, setEnrollData] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
-  const [totpCode, setTotpCode] = useState('');
 
   // Device App Lock PIN
   const [appLockEnabled, setAppLockEnabled] = useState<boolean>(() => Boolean(getAppLockHash()));
@@ -111,23 +96,17 @@ export function SettingsPage() {
     setBio(profile?.bio ?? '');
   }, [profile?.username, profile?.display_name, profile?.bio]);
 
-  useEffect(() => {
-    setRecoveryEmail(account?.recovery_email ?? '');
-  }, [account?.recovery_email]);
-
   const loadAccountData = useCallback(async () => {
     if (!supabase || !authUser) return;
-    const [{ data: sessRows }, { data: blkRows }, { data: storRows }, mfaRes] = await Promise.all([
+    const [{ data: sessRows }, { data: blkRows }, { data: storRows }] = await Promise.all([
       supabase.from('user_sessions').select('*').eq('user_id', authUser.id).is('revoked_at', null).order('last_active_at', { ascending: false }),
       supabase.rpc('get_my_blocked_users'),
       supabase.rpc('get_my_storage_summary'),
-      supabase.auth.mfa.listFactors(),
     ]);
     setSessions((sessRows as UserSessionRecord[] | null) ?? []);
     setBlockedUsers((blkRows as BlockedUserSummary[] | null) ?? []);
     const sRow = ((storRows as StorageSummary[] | null) ?? [])[0] ?? null;
     setStorage(sRow);
-    setMfaFactors((mfaRes.data?.totp as MfaFactorRow[] | undefined) ?? []);
   }, [authUser]);
 
   useEffect(() => {
@@ -193,45 +172,6 @@ export function SettingsPage() {
       setBusy(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  };
-
-  const handleEnrollMfa = async () => {
-    if (!supabase) return;
-    setBusy('mfa');
-    setNotice(null);
-    const { data, error } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'AXChat Authenticator' });
-    setBusy(null);
-    if (error || !data) {
-      setNotice({ kind: 'err', text: error?.message ?? 'Could not start 2FA enrollment.' });
-      return;
-    }
-    setEnrollData({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret });
-  };
-
-  const handleVerifyMfa = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!supabase || !enrollData || totpCode.trim().length !== 6) return;
-    setBusy('mfa-verify');
-    setNotice(null);
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: enrollData.factorId, code: totpCode.trim() });
-    setBusy(null);
-    if (error) {
-      setNotice({ kind: 'err', text: error.message });
-      return;
-    }
-    setEnrollData(null);
-    setTotpCode('');
-    setNotice({ kind: 'ok', text: 'Two-step verification (TOTP) enabled!' });
-    await loadAccountData();
-  };
-
-  const handleRemoveMfa = async (factorId: string) => {
-    if (!supabase) return;
-    setBusy(factorId);
-    const { error } = await supabase.auth.mfa.unenroll({ factorId });
-    setBusy(null);
-    setNotice(error ? { kind: 'err', text: error.message } : { kind: 'ok', text: '2FA factor removed.' });
-    await loadAccountData();
   };
 
   const handleSaveAppLock = async (e: FormEvent) => {
@@ -323,20 +263,6 @@ export function SettingsPage() {
     }
   };
 
-  const handleSaveRecoveryEmail = async (e: FormEvent) => {
-    e.preventDefault();
-    setNotice(null);
-    const parsed = optionalEmailSchema.safeParse(recoveryEmail);
-    if (!parsed.success) {
-      setNotice({ kind: 'err', text: parsed.error.issues[0]?.message ?? 'Invalid email.' });
-      return;
-    }
-    setBusy('email');
-    const { error } = await updateRecoveryEmail(parsed.data ?? null);
-    setBusy(null);
-    setNotice(error ? { kind: 'err', text: error } : { kind: 'ok', text: 'Recovery email saved.' });
-  };
-
   const handleChangePassword = async (e: FormEvent) => {
     e.preventDefault();
     setNotice(null);
@@ -396,15 +322,14 @@ export function SettingsPage() {
     { id: 'system', label: 'System', icon: Monitor },
   ];
 
-  const passkeysSupported = typeof window !== 'undefined' && 'PublicKeyCredential' in window;
   const storageMB = storage ? (Number(storage.attachments_bytes) / (1024 * 1024)).toFixed(2) : '0.00';
 
   return (
-    <div className="mx-auto max-w-3xl p-5 sm:p-8 space-y-6 pb-20">
+    <div className="mx-auto max-w-3xl space-y-6 p-5 pb-20 sm:p-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Manage your AXChat profile, privacy, 2FA security, notifications, storage, and linked devices.
+        <h1 className="text-[28px] font-semibold tracking-[-0.04em]">Settings</h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Manage your AXChat profile, privacy, device security, notifications, storage, and linked devices.
         </p>
       </div>
 
@@ -415,7 +340,7 @@ export function SettingsPage() {
       )}
 
       {/* Profile & Username */}
-      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+      <section className="space-y-5 rounded-[var(--radius-dialog)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <Avatar name={profile?.display_name ?? profile?.username ?? 'AX'} src={profile?.avatar_url} size="lg" />
@@ -462,7 +387,7 @@ export function SettingsPage() {
       </section>
 
       {/* Appearance & Accessibility */}
-      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+      <section className="space-y-5 rounded-[var(--radius-dialog)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <h2 className="text-base font-semibold">Appearance & Accessibility</h2>
         <div className="grid grid-cols-3 gap-2">
           {themeOptions.map(({ id, label, icon: Icon }) => (
@@ -486,7 +411,7 @@ export function SettingsPage() {
       </section>
 
       {/* Notifications */}
-      <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-3">
+      <section className="space-y-3 rounded-[var(--radius-dialog)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-[var(--brand)]" />
@@ -554,37 +479,9 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Account Security: 2FA TOTP, App Lock, Recovery Email, Password, Passkeys */}
+      {/* Account and device security */}
       <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-6">
-        <h2 className="text-base font-semibold">Account Security & Two-Step Verification</h2>
-
-        {/* Real Supabase TOTP MFA */}
-        <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-sm font-semibold"><KeyRound className="h-4 w-4 text-[var(--brand)]" /> Two-Step Verification (TOTP)</span>
-            <span className="text-xs text-[var(--text-muted)]">{mfaFactors.length > 0 ? 'Active' : 'Off'}</span>
-          </div>
-          {mfaFactors.map((f) => (
-            <div key={f.id} className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
-              <span>{f.friendly_name ?? 'Authenticator App'} ({f.status})</span>
-              <Button variant="ghost" size="sm" loading={busy === f.id} onClick={() => void handleRemoveMfa(f.id)}>Remove</Button>
-            </div>
-          ))}
-          {enrollData ? (
-            <form onSubmit={handleVerifyMfa} className="space-y-3 pt-2">
-              <img src={enrollData.qrCode} alt="Scan with Authenticator App" className="h-40 w-40 rounded-xl bg-white p-2 border" />
-              <p className="text-[11px] text-[var(--text-muted)] break-all">Secret: <code className="font-mono">{enrollData.secret}</code></p>
-              <div className="flex gap-2">
-                <Input placeholder="6-digit code" value={totpCode} onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-                <Button type="submit" loading={busy === 'mfa-verify'} disabled={totpCode.length !== 6}>Verify</Button>
-              </div>
-            </form>
-          ) : (
-            <Button variant="secondary" size="sm" loading={busy === 'mfa'} onClick={() => void handleEnrollMfa()}>
-              Set up Authenticator App
-            </Button>
-          )}
-        </div>
+        <h2 className="text-base font-semibold">Account & Device Security</h2>
 
         {/* Device App Lock PIN */}
         <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
@@ -603,14 +500,7 @@ export function SettingsPage() {
           )}
         </div>
 
-        <p className="text-xs text-[var(--text-muted)]">
-          Passkeys (WebAuthn): {passkeysSupported ? 'Supported by this browser (pending Supabase Passkey provider activation).' : 'Not supported in this browser.'}
-        </p>
-
-        <form onSubmit={handleSaveRecoveryEmail} className="space-y-3">
-          <Input label="Optional Recovery Email (private)" type="email" placeholder="you@example.com" value={recoveryEmail} onChange={(e) => setRecoveryEmail(e.target.value)} hint="Stored in your private account row and never exposed in search." />
-          <Button type="submit" variant="secondary" size="sm" loading={busy === 'email'}>Save Recovery Email</Button>
-        </form>
+        <PasswordHintManagement />
 
         <form onSubmit={handleChangePassword} className="space-y-3 border-t border-[var(--border-subtle)] pt-5">
           <h3 className="text-sm font-semibold">Change Password</h3>

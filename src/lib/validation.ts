@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validatePasswordHints } from './auth-helpers';
 
 export const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -24,39 +25,35 @@ export const passwordSchema = z
   .regex(/[A-Za-z]/, 'Password must include at least one letter.')
   .regex(/[0-9]/, 'Password must include at least one number.');
 
-export const optionalEmailSchema = z
-  .string()
-  .trim()
-  .transform((v) => (v === '' ? undefined : v.toLowerCase()))
-  .optional()
-  .refine((v) => !v || z.string().email().safeParse(v).success, {
-    message: 'Enter a valid email address or leave it blank.',
-  });
-
 export const bioSchema = z.string().trim().max(280, 'Bio must be 280 characters or fewer.');
 
 export const signUpSchema = z.object({
   username: usernameSchema,
-  displayName: displayNameSchema,
   password: passwordSchema,
-  recoveryEmail: optionalEmailSchema,
+  confirmPassword: z.string(),
+  passwordHints: z
+    .tuple([
+      z.string().trim().max(160, 'Each password hint must be 160 characters or fewer.'),
+      z.string().trim().max(160, 'Each password hint must be 160 characters or fewer.'),
+      z.string().trim().max(160, 'Each password hint must be 160 characters or fewer.'),
+    ])
+    .default(['', '', '']),
+}).superRefine((data, ctx) => {
+  if (data.password !== data.confirmPassword) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Passwords do not match.',
+      path: ['confirmPassword'],
+    });
+  }
+  const hintError = validatePasswordHints(data.passwordHints, data.password);
+  if (hintError) {
+    ctx.addIssue({ code: 'custom', message: hintError, path: ['passwordHints'] });
+  }
 });
 
 export const signInSchema = z.object({
-  identifier: z
-    .string()
-    .trim()
-    .min(3, 'Enter your username or email address.')
-    .refine(
-      (val) => {
-        const clean = val.replace(/^@/, '').toLowerCase();
-        if (clean.includes('@')) {
-          return z.string().email().safeParse(clean).success;
-        }
-        return USERNAME_REGEX.test(clean);
-      },
-      { message: 'Enter a valid @username or email address.' },
-    ),
+  username: usernameSchema,
   password: z.string().min(1, 'Password is required.'),
 });
 
